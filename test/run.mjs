@@ -52,6 +52,7 @@ const suites = [
   ["test/keepalive.test.mjs", [`${out}/keepalive.mjs`]],
   ["test/week.test.mjs", [`${out}/week.mjs`]],
   ["test/exam.test.mjs", [`${out}/exam.mjs`]],
+  ["test/html-safety.test.mjs", []],
   ["test/feedback.test.mjs", []],
   ["test/installs.test.mjs", []],
   ["test/site.test.mjs", []],

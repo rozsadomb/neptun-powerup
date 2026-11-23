@@ -137,16 +137,21 @@ export const autoLogin: NpuModule = {
 
       const renderPanel = (info: string) => {
         panel.body.innerHTML = "";
-        panel.body.appendChild(el(`<div class="npu-note">${info}</div>`));
+        // The stored code is whatever was once typed into the login form on
+        // this machine: it is shown as text, never parsed as HTML.
+        const note = el(`<div class="npu-note"></div>`);
+        note.textContent = info;
+        panel.body.appendChild(note);
         codes.forEach(code => {
           const row = el(
             `<div class="npu-item npu-item--blue" style="display:flex;justify-content:space-between;align-items:center">` +
-              `<span class="npu-item__title" style="font-family:monospace">${code}</span>` +
+              `<span class="npu-item__title" style="font-family:monospace"></span>` +
               `<span style="display:flex;gap:6px">` +
               `<button class="npu-button npu-login">Belépés</button>` +
               `<button class="npu-button npu-button--danger npu-delete" title="Tárolt adat törlése">✕</button>` +
               `</span></div>`
           );
+          row.querySelector<HTMLElement>(".npu-item__title")!.textContent = code;
           row.querySelector(".npu-login")!.addEventListener("click", () => {
             stopCountdown();
             fillAndMaybeSubmit(code, true);

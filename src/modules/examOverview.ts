@@ -75,9 +75,10 @@ export const examOverview: NpuModule = {
 
       const chips = el(`<div class="npu-chiprow"></div>`);
       terms.slice(0, 6).forEach(term => {
-        const chip = el(
-          `<button class="npu-chip${term.value === selected ? " npu-chip--active" : ""}">${term.text}</button>`
-        );
+        // textContent, not a template: the term's name comes from the server.
+        const chip = el(`<button class="npu-chip"></button>`);
+        chip.classList.toggle("npu-chip--active", term.value === selected);
+        chip.textContent = term.text;
         chip.addEventListener("click", () => void render(terms, term.value));
         chips.appendChild(chip);
       });
@@ -103,15 +104,22 @@ export const examOverview: NpuModule = {
           subject.registeredExamList.forEach(exam => {
             const { color, label } = classify(exam);
             const strength = exam.maxStrength ? ` · ${exam.strength}/${exam.maxStrength} fő` : "";
-            panel.body.appendChild(
-              el(
-                `<div class="npu-item npu-item--${color}">` +
-                  `<div class="npu-item__title">${subject.subjectName}</div>` +
-                  `<div class="npu-item__meta">${subject.subjectCode} · ${exam.examType} · ${formatDate(exam.fromDate)}</div>` +
-                  `<div class="npu-item__meta">${label}${exam.examTutors ? ` · ${exam.examTutors}` : ""}${strength}</div>` +
-                  `</div>`
-              )
+            // Subject, exam type and tutor are the server's strings: written
+            // as text, never as HTML, so nothing in them can run in the
+            // student's session. Only our own class name goes into the markup.
+            const item = el(
+              `<div class="npu-item">` +
+                `<div class="npu-item__title"></div>` +
+                `<div class="npu-item__meta"></div>` +
+                `<div class="npu-item__meta"></div>` +
+                `</div>`
             );
+            item.classList.add(`npu-item--${color}`);
+            const [title, when, detail] = Array.from(item.children) as HTMLElement[];
+            title.textContent = subject.subjectName;
+            when.textContent = `${subject.subjectCode} · ${exam.examType} · ${formatDate(exam.fromDate)}`;
+            detail.textContent = `${label}${exam.examTutors ? ` · ${exam.examTutors}` : ""}${strength}`;
+            panel.body.appendChild(item);
           });
         });
       } catch (error) {
@@ -131,9 +139,9 @@ export const examOverview: NpuModule = {
         await render(terms, selected);
       } catch (error) {
         panel.body.innerHTML = "";
-        panel.body.appendChild(
-          el(`<div class="npu-error">Hiba: ${error instanceof Error ? error.message : error}</div>`)
-        );
+        const box = el(`<div class="npu-error"></div>`);
+        box.textContent = `Hiba: ${error instanceof Error ? error.message : error}`;
+        panel.body.appendChild(box);
       }
     })();
 
