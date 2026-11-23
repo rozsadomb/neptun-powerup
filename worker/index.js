@@ -29,6 +29,7 @@ export default {
         feedbackStoreConfigured: Boolean(env.FEEDBACK),
         adminTokenConfigured: Boolean(env.ADMIN_TOKEN),
         feedbackTtlDays: feedbackTtlDays(env),
+        feedbackRateLimitConfigured: Boolean(env.FEEDBACK_RATE),
         installStatsConfigured: installStatsConfigured(env),
         installQueryConfigured: installQueryConfigured(env),
       });

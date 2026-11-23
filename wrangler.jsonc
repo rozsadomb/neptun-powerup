@@ -34,6 +34,11 @@
   // Cloudflare SQL API-n kérdezi le, ehhez a CF_ACCOUNT_ID és CF_ANALYTICS_TOKEN
   // secret kell. Lásd DEPLOY.md 2c.
   "analytics_engine_datasets": [{ "binding": "INSTALLS", "dataset": "npu_installs" }],
+  // Gyakorisági korlát a visszajelzés-űrlapra: kliensenként percenként 3 kérés.
+  // A jegyek a karbantartó GitHub-fiókjából nyílnak, ezért az űrlap nem hívható
+  // korlátlanul; a napi felső határt a Worker a KV-ban számolja (worker/feedback.js).
+  // A namespace_id tetszőleges, fiókon belül egyedi szám, nem titok.
+  "ratelimits": [{ "name": "FEEDBACK_RATE", "namespace_id": "1001", "simple": { "limit": 3, "period": 60 } }],
   "observability": {
     "enabled": true
   }

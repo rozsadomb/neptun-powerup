@@ -155,6 +155,21 @@ Az Analytics Engine az ingyenes csomagban is elérhető (napi százezres nagysá
 adatpont belefér), az adatot kb. három hónapig őrzi, ezért az admin oldal legfeljebb
 90 napot mutat.
 
+## 2d. Az űrlap védelme visszaélés ellen
+
+A jegyek a te GitHub-fiókodból nyílnak, ezért az űrlap nem hívható korlátlanul:
+
+- **Kliensenként percenként 3 kérés.** A `wrangler.jsonc` `ratelimits` kötése (`FEEDBACK_RATE`); külön
+  beállítani nem kell, a deploy hozza. A kliens címe csak a korlátozó kulcsa, sehova nem mentjük.
+- **Naponta összesen legfeljebb 40 jegy**, akárhány címről jön. A Worker a KV-ban számolja
+  (`quota:ÉÉÉÉ-HH-NN` kulcs, két nap után magától eltűnik). Más határ a `FEEDBACK_DAILY_LIMIT`
+  változóval adható meg (`wrangler.jsonc`, `vars`). KV nélkül ez a határ nem él.
+- **Az `@említés` és a más repóra mutató hivatkozás hatástalan** a nyilvános jegyben (láthatatlan
+  elválasztó kerül bele), így a szöveg nem értesíthet idegeneket a nevedben. A privát másolat az eredeti.
+
+A határon túl az űrlap 429-es választ és érthető üzenetet ad. Az **/api/health**
+`feedbackRateLimitConfigured: true` értéke mutatja, hogy a kliensenkénti korlát be van kötve.
+
 ## 3. Saját domain — `neptun-powerup.com`
 
 A projekt címe **https://neptun-powerup.com**; a script fejléce (`src/meta.txt`) és a
