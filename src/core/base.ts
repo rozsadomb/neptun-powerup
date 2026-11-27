@@ -23,7 +23,11 @@ function fromBaseTag(): string | null {
   try {
     // Trailing slash stripped so the root concatenates cleanly: "" for a
     // site-root install, "/hallgato_ng" otherwise.
-    return new URL(href, location.origin).pathname.replace(/\/+$/, "");
+    const path = new URL(href, location.origin).pathname.replace(/\/+$/, "");
+    // A path that begins with "//" is not a path once something is appended:
+    // "//host/api/..." is a request to another machine, and ours carry the
+    // access token. Such a base ("/.//host/") is not Neptun's; ignore it.
+    return path.startsWith("//") ? null : path;
   } catch {
     return null;
   }
@@ -46,6 +50,31 @@ export const APP_BASE: string = detect();
 
 /** The API root, under the app's own mount path. */
 export const API_BASE = `${APP_BASE}/api/`;
+
+/**
+ * Which Neptun install this is: the machine plus the app's mount path, e.g.
+ * "neptun.bme.hu/hallgatoi".
+ *
+ * The userscript's storage is one blob shared by every page the script runs
+ * on, and the script starts on anything that looks like Neptun — including a
+ * page built to look like it, whose "API" can claim any Neptun code. So what
+ * belongs to one student or one install (watches, exam plan, stored logins,
+ * the last page) is stored under this key, where another site cannot read or
+ * rewrite it. The path is part of it because one machine can host several
+ * institutions (host.sdakft.hu/momehw and /bhfhw).
+ */
+export function siteKey(): string {
+  return (location.host + APP_BASE).toLowerCase();
+}
+
+/**
+ * True for a route inside the app ("/exams/overview"): one leading slash and
+ * nothing that a browser would read as another machine ("//host", "/\\host").
+ * Stored routes are checked with this before they are navigated to.
+ */
+export function isSafeAppPath(path: unknown): path is string {
+  return typeof path === "string" && /^\/(?![/\\])/.test(path) && !/[\u0000-\u001f]/.test(path);
+}
 
 /**
  * True when this document is the Neptun student app.

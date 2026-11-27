@@ -3,7 +3,7 @@ import { diag } from "../core/diag";
 import { log } from "../core/env";
 import type { NpuModule } from "../core/modules";
 import * as storage from "../core/storage";
-import { ensureUser, userKey } from "../core/user";
+import { ensureUser, perStudentRoot, userKey } from "../core/user";
 
 // Watches full courses and tells the user the moment a place frees up — the
 // modern counterpart of the old NPU's "waiting for a free place", which could
@@ -93,26 +93,30 @@ function writeWatch(key: string, value: WatchedCourse | null): void {
   storage.set(WATCH_ROOT, user, key, value);
 }
 
-/**
- * Moves watches saved before they were per-student under the current student.
- * Auto-signup is deliberately cleared: we cannot prove these were saved by the
- * person now logged in, and registering a course for the wrong student is the
- * one outcome worth losing a preference over. The alerts keep working.
- */
-function adoptLegacyWatches(user: string): void {
-  const legacy = storage.get<Record<string, WatchedCourse>>("watches");
-  if (!legacy || Object.keys(legacy).length === 0) {
-    return;
-  }
-  const mine = storage.get<Record<string, WatchedCourse>>(WATCH_ROOT, user) ?? {};
-  const adopted: Record<string, WatchedCourse> = {};
-  Object.entries(legacy).forEach(([key, watch]) => {
-    adopted[key] = { ...watch, autoSignup: false };
+// Watches saved before they were tied to the install (see core/user.ts) move
+// under the student's key on this site. Auto-signup is switched off on the
+// way: the move cannot prove whose they were, and registering a course for the
+// wrong student is the one outcome worth losing a preference over. The alerts
+// keep working, and the switch can be turned back on.
+perStudentRoot(WATCH_ROOT, watches => {
+  const carried: Record<string, unknown> = {};
+  Object.entries(watches).forEach(([key, watch]) => {
+    carried[key] = { ...(watch as WatchedCourse), autoSignup: false };
   });
-  storage.set(WATCH_ROOT, user, { ...adopted, ...mine });
-  storage.set("watches", null);
-  log(`adopted ${Object.keys(legacy).length} pre-existing watch(es) for ${user}`);
-  document.dispatchEvent(new CustomEvent("npu:watches-changed"));
+  return carried;
+});
+
+// The list from before watches were per-student ("watches", one for the whole
+// browser) is not handed to anyone any more. Until v0.15.1 the auto-signup
+// switch wrote there by mistake, so what is in it may be another student's —
+// whoever logged in next used to inherit it. It is simply removed.
+const SHARED_LIST = "watches";
+
+function dropSharedList(): void {
+  if (storage.get<unknown>(SHARED_LIST) !== undefined) {
+    storage.set(SHARED_LIST, null);
+    log("removed the old browser-wide watch list");
+  }
 }
 
 export function isWatched(subjectId: string, courseId: string): boolean {
@@ -125,6 +129,16 @@ export function addWatch(watch: Omit<WatchedCourse, "key" | "addedAt">): void {
   void requestNotificationPermission();
   document.dispatchEvent(new CustomEvent("npu:watches-changed"));
   log(`watching course ${watch.courseCode} of ${watch.subjectTitle}`);
+}
+
+/** Switches auto-signup for one of the student's own watches; does nothing if it is not watched. */
+export function setWatchAuto(subjectId: string, courseId: string, autoSignup: boolean): void {
+  const key = watchKey(subjectId, courseId);
+  const watch = getWatches()[key];
+  if (!watch) {
+    return;
+  }
+  writeWatch(key, { ...watch, autoSignup });
 }
 
 export function removeWatch(subjectId: string, courseId: string): void {
@@ -327,10 +341,8 @@ export const courseWatch: NpuModule = {
         void checkAllWatches();
       }
     }, POLL_INTERVAL_MS);
-    void ensureUser().then(user => {
-      if (user && !stopped) {
-        adoptLegacyWatches(user);
-      }
+    dropSharedList();
+    void ensureUser().then(() => {
       if (!stopped) {
         void checkAllWatches();
       }

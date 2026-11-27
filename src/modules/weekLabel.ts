@@ -1,10 +1,11 @@
 import { api } from "../core/api";
+import { siteKey } from "../core/base";
 import { diag } from "../core/diag";
 import { injectCss } from "../core/dom";
 import type { NpuModule } from "../core/modules";
 import { OPEN_SETTINGS_EVENT } from "../core/settings";
 import * as storage from "../core/storage";
-import { ensureUser } from "../core/user";
+import { ensureUser, perStudentRoot } from "../core/user";
 
 // „6. szorgalmi hét" a naptár fejlécében (egy óbudai hallgató ötlete).
 //
@@ -48,6 +49,9 @@ export type PeriodKind = "study" | "exam";
 
 export const DAY_MS = 86_400_000;
 const CACHE_MAX_AGE_MS = 7 * DAY_MS;
+// The periods are cached per student on this install (core/user.ts). A cache
+// entry from before that is not worth carrying over: it is simply fetched again.
+perStudentRoot("weekLabel", () => null);
 // Ha a következő félév szorgalmi időszaka nem ismert, ennyi hétig tart a becsült vizsgaidőszak.
 export const ESTIMATE_WEEKS = 8;
 const ESTIMATE_TYPE = "Vizsgaidőszak (becslés)";
@@ -288,7 +292,7 @@ async function fetchPeriodEvents(ids: string[], now: Date): Promise<CalendarEven
 }
 
 export async function loadPeriods(now = new Date()): Promise<Period[]> {
-  const user = (await ensureUser()) ?? "anon";
+  const user = (await ensureUser()) ?? `anon@${siteKey()}`;
   const cached = storage.get<Cached>("weekLabel", user);
   if (cached && typeof cached.at === "number" && now.getTime() - cached.at < CACHE_MAX_AGE_MS && Array.isArray(cached.periods)) {
     diag(`hétszám: ${cached.periods.length} időszak a tárolóból (${summarize(cached.periods)})`, "routine");

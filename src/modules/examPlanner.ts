@@ -6,7 +6,7 @@ import type { NpuModule } from "../core/modules";
 import { onApiCall } from "../core/netHook";
 import * as storage from "../core/storage";
 import { createPanel, el } from "../core/ui";
-import { ensureUser, userKey } from "../core/user";
+import { ensureUser, perStudentRoot, userKey } from "../core/user";
 
 // The exam planner: the counterpart of the one-click subject registration
 // (quickSignup) for exams. A student asked for it before an exam period: pick
@@ -124,6 +124,10 @@ export async function fetchExams(): Promise<ListedExam[]> {
 // buttons to the next one on the same machine. Until the Neptun code is
 // known there is no plan.
 const PLAN_ROOT = "examPlanByUser";
+// A plan saved before plans were tied to the install moves under the student's
+// key on this site (core/user.ts). Nothing in it acts on its own: every signup
+// from the planner is a click and a confirmation.
+perStudentRoot(PLAN_ROOT);
 
 export function getPlan(): Record<string, PlannedExam> {
   const user = userKey();

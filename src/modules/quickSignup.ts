@@ -3,8 +3,7 @@ import { log } from "../core/env";
 import type { NpuModule } from "../core/modules";
 import { observedCallCount, onApiCall } from "../core/netHook";
 import { el, createPanel } from "../core/ui";
-import * as storage from "../core/storage";
-import { addWatch, getWatches, isWatched, removeWatch, watchKey } from "./courseWatch";
+import { addWatch, getWatches, isWatched, removeWatch, setWatchAuto } from "./courseWatch";
 
 // One-click registration of the courses planned in the built-in schedule
 // planner (Órarendtervező).
@@ -531,10 +530,7 @@ export const quickSignup: NpuModule = {
                 `"${watch.subjectTitle}" tárgyat, külön rákérdezés nélkül. Biztos?`
             )
           ) {
-            storage.set("watches", watchKey(watch.subjectId, watch.courseId), {
-              ...watch,
-              autoSignup: auto.checked,
-            });
+            setWatchAuto(watch.subjectId, watch.courseId, auto.checked);
           } else {
             auto.checked = false;
           }

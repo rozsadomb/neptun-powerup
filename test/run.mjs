@@ -18,7 +18,7 @@ for (const name of ["api", "storage", "base", "diag"]) {
   });
 }
 
-for (const entry of ["core", "watch", "notice", "keepalive", "week", "hold", "exam"]) {
+for (const entry of ["core", "watch", "notice", "keepalive", "week", "hold", "exam", "scope"]) {
   await build({
     entryPoints: [`test/${entry}-entry.ts`],
     bundle: true,
@@ -52,6 +52,7 @@ const suites = [
   ["test/keepalive.test.mjs", [`${out}/keepalive.mjs`]],
   ["test/week.test.mjs", [`${out}/week.mjs`]],
   ["test/exam.test.mjs", [`${out}/exam.mjs`]],
+  ["test/scope.test.mjs", [`${out}/scope.mjs`]],
   ["test/html-safety.test.mjs", []],
   ["test/feedback.test.mjs", []],
   ["test/installs.test.mjs", []],

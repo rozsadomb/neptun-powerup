@@ -1,3 +1,4 @@
+import { siteKey } from "../core/base";
 import { log } from "../core/env";
 import { waitFor } from "../core/dom";
 import type { NpuModule } from "../core/modules";
@@ -17,12 +18,34 @@ interface StoredUser {
   lastUsed?: string;
 }
 
-function host(): string {
-  return location.host;
+// Stored logins belong to one Neptun install — machine AND mount path — not to
+// a machine: host.sdakft.hu serves several institutions under different paths,
+// and one institution's password must not be offered, let alone submitted, on
+// another's login page.
+function site(): string {
+  return siteKey();
 }
 
-function getUsers(): Record<string, StoredUser> {
-  return storage.get<Record<string, StoredUser>>("logins", host()) ?? {};
+export function storedLogins(): Record<string, StoredUser> {
+  return storage.get<Record<string, StoredUser>>("logins", site()) ?? {};
+}
+
+/**
+ * Logins saved while they were keyed by machine name alone move to this
+ * install. On a machine with several institutions the first one visited takes
+ * them; before, every one of them saw (and auto-submitted) all of them.
+ */
+export function adoptHostLogins(): void {
+  const host = location.host;
+  if (site() === host) {
+    return; // mounted at the site root: the key has not changed
+  }
+  const old = storage.get<Record<string, StoredUser>>("logins", host);
+  if (!old) {
+    return;
+  }
+  storage.set("logins", site(), { ...old, ...storedLogins() });
+  storage.set("logins", host, null);
 }
 
 function findUserNameInput(): HTMLInputElement | null {
@@ -86,21 +109,22 @@ export const autoLogin: NpuModule = {
       if (!userName || !password) {
         return;
       }
-      const users = getUsers();
+      const users = storedLogins();
       const stored = users[userName];
       if (stored && atob(stored.password) === password) {
-        storage.set("logins", host(), userName, "lastUsed", new Date().toISOString());
+        storage.set("logins", site(), userName, "lastUsed", new Date().toISOString());
         return;
       }
       const question = stored
         ? `Megváltoztatod a(z) ${userName} tárolt jelszavát a most beírtra?`
         : `Elmented a(z) ${userName} belépési adatait, hogy legközelebb egy kattintással beléphess erről a gépről?`;
       if (confirm(question)) {
-        storage.set("logins", host(), userName, "password", btoa(password));
-        storage.set("logins", host(), userName, "lastUsed", new Date().toISOString());
+        storage.set("logins", site(), userName, "password", btoa(password));
+        storage.set("logins", site(), userName, "lastUsed", new Date().toISOString());
       }
     };
     document.addEventListener("click", captureListener, true);
+    adoptHostLogins();
 
     void (async () => {
       const userNameInput = await waitFor("input#userName, input[name=userName]");
@@ -108,7 +132,7 @@ export const autoLogin: NpuModule = {
         return;
       }
 
-      const users = getUsers();
+      const users = storedLogins();
       const codes = Object.keys(users);
       if (codes.length === 0) {
         return;
@@ -131,7 +155,7 @@ export const autoLogin: NpuModule = {
           log("captcha detected, auto-submit disabled");
           return;
         }
-        storage.set("logins", host(), code, "lastUsed", new Date().toISOString());
+        storage.set("logins", site(), code, "lastUsed", new Date().toISOString());
         findSubmitButton()?.click();
       };
 
@@ -158,7 +182,7 @@ export const autoLogin: NpuModule = {
           });
           row.querySelector(".npu-delete")!.addEventListener("click", () => {
             if (confirm(`Törlöd a(z) ${code} tárolt belépési adatait?`)) {
-              storage.set("logins", host(), code, null);
+              storage.set("logins", site(), code, null);
               row.remove();
             }
           });

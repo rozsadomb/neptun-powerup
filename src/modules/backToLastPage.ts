@@ -1,4 +1,4 @@
-import { appPath, appUrl } from "../core/base";
+import { appPath, appUrl, isSafeAppPath, siteKey } from "../core/base";
 import { waitFor } from "../core/dom";
 import { log } from "../core/env";
 import type { NpuModule } from "../core/modules";
@@ -10,7 +10,25 @@ import * as storage from "../core/storage";
 // legutóbbi oldalra" feature. The opt-in checkbox lives on the login page.
 
 const ENABLED_KEY = ["backToLastPage", "enabled"] as const;
-const LAST_PAGE_KEY = ["backToLastPage", "lastPage"] as const;
+// The last page is remembered per Neptun install. A single shared value would
+// let any site the script runs on choose where the next login on the real
+// Neptun lands — and on an install mounted at the site root, a stored
+// "//other.host/..." is a jump to another machine. So: per install, and only
+// ever a route inside the app (isSafeAppPath), checked on the way in and out.
+const LAST_PAGE_ROOT = ["backToLastPage", "lastPageBySite"] as const;
+// The shared value from before; never read, removed on sight.
+const SHARED_LAST_PAGE = ["backToLastPage", "lastPage"] as const;
+
+export function lastPageHere(): string | undefined {
+  const stored = storage.get<unknown>(...LAST_PAGE_ROOT, siteKey());
+  return isSafeAppPath(stored) ? stored : undefined;
+}
+
+export function rememberPage(path: string): void {
+  if (isSafeAppPath(path)) {
+    storage.set(...LAST_PAGE_ROOT, siteKey(), path);
+  }
+}
 // Set while this tab is on the login page: only a dashboard arrival right
 // after that counts as "just logged in" (a deliberate dashboard visit later
 // must not bounce the user away). sessionStorage, so it is per-tab.
@@ -49,6 +67,9 @@ export const backToLastPage: NpuModule = {
   matches: () => true,
   activate() {
     let active = true;
+    if (storage.get<unknown>(...SHARED_LAST_PAGE) !== undefined) {
+      storage.set(...SHARED_LAST_PAGE, null);
+    }
     onRouteChange(path => {
       if (!active) {
         return;
@@ -67,7 +88,7 @@ export const backToLastPage: NpuModule = {
       const cameFromLogin = sessionStorage.getItem(FROM_LOGIN_FLAG) === "1";
       if (cameFromLogin) {
         sessionStorage.removeItem(FROM_LOGIN_FLAG);
-        const last = storage.get<string>(...LAST_PAGE_KEY);
+        const last = lastPageHere();
         if (isEnabled() && last && last !== path && path.startsWith("/dashboard")) {
           log(`returning to last visited page: ${last}`);
           // Full navigation on purpose: the Angular router ignores an
@@ -79,7 +100,7 @@ export const backToLastPage: NpuModule = {
       }
 
       // Remember where the user actually is (the login page never counts).
-      storage.set(...LAST_PAGE_KEY, path);
+      rememberPage(path);
     });
     return () => {
       active = false;
