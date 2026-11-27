@@ -1,8 +1,14 @@
 # Üzemeltetés: Cloudflare deploy
 
-A weboldal és a script ugyanabból a repóból megy ki. Minden `main`-re pusholt
-változás automatikusan élesedik, és a Tampermonkey-t használó felhasználók a
-frissített scriptet is maguktól megkapják.
+A weboldal és a script ugyanabból a repóból megy ki, két ággal:
+
+- **`main`** a fejlesztési ág. Ami ide kerül, az nyilvános, de **nem** élesedik.
+- **`release`** a kiadási ág. Ami ide kerül, az automatikusan élesedik, és a
+  Tampermonkey-t használó felhasználók a frissített scriptet is maguktól megkapják.
+
+A kiadás így tudatos második lépés: egy véletlen `git push` a `main`-re nem jut
+el a felhasználókhoz. Ehhez a Cloudflare-en a production ágnak a `release`-nek
+kell lennie (lásd 1. pont, 5. lépés); amíg ott a `main` áll, a `main` élesedik.
 
 **Felállás:** Cloudflare **Worker + static assets** (`wrangler.jsonc`). A `site/`
 mappát a Workers assets szolgálja ki, a `worker/` mappában lévő kód pedig
@@ -30,6 +36,10 @@ kizárólag az `/api/*` és az `/admin` útvonalakon fut (`run_worker_first`).
    A többit a `wrangler.jsonc` adja (projektnév, statikus mappa, API-útvonal),
    a Node verziót pedig a `.node-version` fájl (22 — a wrangler ennél régebbivel nem fut).
 4. **Deploy**. Egy-két perc múlva él a `https://<projekt>.workers.dev` címen.
+5. **Production ág.** A Worker → **Settings** → **Build** → **Branch control** alatt
+   a production ág legyen `release` (alapból a repó alapága, a `main`). Ugyanitt az
+   **Enable Preview Builds** kapcsoló dönti el, hogy a többi ág (így a `main`)
+   pushaira fusson-e előnézeti build; az élesbe az sem kerül ki.
 
 Ha a projekt már létezik és statikus assetként jött létre, nem kell újra
 létrehozni: elég egy push a `wrangler.jsonc`-vel, a következő build már
@@ -196,9 +206,18 @@ különben a meglévő telepítések a régi címről próbálnának frissülni)
 ```bash
 npm version patch --no-git-tag-version   # vagy minor / major
 npm test                                 # build:site + tesztek (a site-konzisztenciát is nézi)
-git add -A && git commit -m "vX.Y.Z: ..." && git push
-npx wrangler deploy                      # Node 22 kell: nvm use 22
+git add -A && git commit -m "vX.Y.Z: ..."
+git push origin main                     # nyilvános, de még nem éles
+git push origin main:release             # KIADÁS: ettől élesedik
 ```
+
+Ha a `main` tetején olyan commit ül, ami még nem mehet ki, a kiadás egy korábbi
+commitig megy: `git push origin <commit>:release`. A `release` ágra csak előre
+lehet tolni (sosem `--force`), és mindig olyan commitot, ami a `main`-en is megvan.
+
+A kézi `npx wrangler deploy` (Node 22 kell: `nvm use 22`) megkerüli az ágakat: azt
+élesíti, ami éppen a gépeden a munkakönyvtárban van, kiadatlan változásokkal együtt.
+Csak vészhelyzetre való, és csak a kiadott commitot kicsekkolva.
 
 A verziószám egyetlen helyen él, a `package.json`-ban: a build innen süti bele a
 szkript fejlécébe (`site/npu.user.js`) és a weboldal bemutatóiba (`site/demo.js`,
@@ -208,9 +227,8 @@ HTML-ben kézzel beírt verziószám vagy a szkript CSS-ének másolata van, és
 `.githooks/pre-push` (egyszeri bekapcsolás: `git config core.hooksPath .githooks`)
 push előtt lefuttatja az `npm test`-et, így elavult bemutató nem mehet ki.
 
-Ha a Cloudflare git-integrációja be van kötve, a push maga is deployol
-(`npm run build:site` + `npx wrangler deploy`); a kézi `npx wrangler deploy` ugyanezt
-teszi azonnal. A Tampermonkey néhány órán belül észreveszi az új verziószámot a
+A Cloudflare git-integrációja a `release` ág minden pushára deployol
+(`npm run build:site` + `npx wrangler deploy`). A Tampermonkey néhány órán belül észreveszi az új verziószámot a
 `@updateURL`-en, és frissíti a felhasználók scriptjét.
 
 > A verziószámot mindig emelni kell, különben a Tampermonkey nem tekinti frissítésnek.
