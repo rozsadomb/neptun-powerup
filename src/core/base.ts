@@ -8,6 +8,9 @@
 //   /hallgato2_uj  (1×)    /Hallgato_NG   (1×)   /ujhallgato  (1×)
 //   /momehw, /bhfhw        (SDA-hosted: no "hallgato" in the path at all)
 //
+// and, from users' logs since: /Hallgatoi (Corvinus), /hallgato_uj (PPKE) and
+// the site root itself (ELTE, hallgato5.neptun.elte.hu).
+//
 // BME's "/hallgatoi" — the one this script was built against — is the odd one
 // out. Anything hard-coded to it works on exactly one university.
 //
@@ -40,9 +43,25 @@ function fromFirstSegment(): string {
   return segment ? `/${segment}` : "";
 }
 
+// The app itself does not use the <base> tag's spelling but the address
+// bar's: it matches the path against the declared base ignoring case, and
+// builds its API root from what it found there. Corvinus declares
+// <base href="/Hallgatoi/"> and serves the same page at /hallgatoi/ — a
+// student who arrives that way gets an app that calls /hallgatoi/api/. Our
+// root has to be the very one the app uses, or its requests do not look like
+// the app's to us (the network hook saw none of them, issue #22).
+function asTyped(declared: string): string {
+  if (!declared) {
+    return declared;
+  }
+  const typed = location.pathname.slice(0, declared.length);
+  const next = location.pathname.charAt(declared.length);
+  return typed.toLowerCase() === declared.toLowerCase() && (next === "" || next === "/") ? typed : declared;
+}
+
 function detect(): string {
   const declared = fromBaseTag();
-  return declared !== null ? declared : fromFirstSegment();
+  return declared !== null ? asTyped(declared) : fromFirstSegment();
 }
 
 /** The app's mount path, e.g. "" or "/hallgato_ng". */

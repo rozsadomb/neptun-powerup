@@ -1,4 +1,5 @@
 import { API_BASE } from "./base";
+import { addDumpContext } from "./diag";
 import { log } from "./env";
 
 // Observes the Neptun app's own API calls so modules can react to state the
@@ -38,6 +39,10 @@ const listeners = new Set<Listener>();
 const startListeners = new Set<StartListener>();
 let installed = false;
 let observedCalls = 0;
+// What became of the patch, for the diagnostic log: a log without a single
+// "app →" line used to leave open whether the hook was refused or blind.
+let hookState: "idle" | "installed" | "refused" | "failed" = "idle";
+let otherRequests = 0;
 
 // The one place where NPU does more than watch the app's requests: an API
 // call can be held back for a moment before it is sent, so that it does not
@@ -74,9 +79,14 @@ function pageWindow(): Window & typeof globalThis {
   return window as Window & typeof globalThis;
 }
 
+// ASCII only, so positions in the lowered string are positions in the original.
+const lowerAscii = (value: string): string => value.replace(/[A-Z]+/g, upper => upper.toLowerCase());
+
 // Includes any institution prefix, so the hook also recognises the app's calls
-// where Neptun is not mounted at the site root.
-const API_MARKER = API_BASE;
+// where Neptun is not mounted at the site root. Compared without regard to
+// case: the server does not care how the path is spelt, and the app spells it
+// the way the student typed it (see base.ts).
+const API_MARKER = lowerAscii(API_BASE);
 
 function notify(call: ApiCall): void {
   observedCalls++;
@@ -107,6 +117,7 @@ function install(): void {
     const target = pageWindow();
     const proto = target.XMLHttpRequest?.prototype;
     if (!proto) {
+      hookState = "failed";
       log("net hook unavailable: no XMLHttpRequest prototype");
       return;
     }
@@ -186,12 +197,14 @@ function install(): void {
       let hold: Promise<void> | null = null;
       try {
         info = pending.get(xhr);
-        if (info && info.url.includes(API_MARKER)) {
-          path = info.url.slice(info.url.indexOf(API_MARKER) + API_MARKER.length).split(/[?#]/)[0];
+        const at = info ? lowerAscii(info.url).indexOf(API_MARKER) : -1;
+        if (info && at >= 0) {
+          path = info.url.slice(at + API_MARKER.length).split(/[?#]/)[0];
           if (info.async && sendGate) {
             hold = sendGate({ method: info.method.toUpperCase(), path });
           }
         } else {
+          otherRequests++;
           info = undefined;
         }
       } catch {
@@ -270,12 +283,15 @@ function install(): void {
       proto.open = originalOpen;
       proto.send = originalSend;
       proto.abort = originalAbort;
+      hookState = "refused";
       log("net hook did not apply to the page, falling back to polling");
       return;
     }
 
+    hookState = "installed";
     log("net hook installed");
   } catch (error) {
+    hookState = "failed";
     // A sandboxed world (e.g. Firefox Xray vision) may refuse the patch.
     // Callers must keep working from their polling fallback, so never let
     // this failure escape into their activate().
@@ -309,3 +325,21 @@ export function onApiStart(listener: StartListener): () => void {
 export function observedCallCount(): number {
   return observedCalls;
 }
+
+/** One line for the diagnostic log's header: is the hook there, and does it see the app? */
+export function hookStatusLine(): string {
+  switch (hookState) {
+    case "idle":
+      return "hálózatfigyelő: nem indult el";
+    case "refused":
+      return "hálózatfigyelő: NEM települt (a szkriptkezelő nem engedi a lap saját kéréseihez)";
+    case "failed":
+      return "hálózatfigyelő: NEM települt (hiba a telepítéskor)";
+    default:
+      return observedCalls > 0
+        ? `hálózatfigyelő: működik (${observedCalls} app-hívást látott)`
+        : `hálózatfigyelő: települt, de app-hívást nem látott (egyéb kérést: ${otherRequests})`;
+  }
+}
+
+addDumpContext(hookStatusLine);

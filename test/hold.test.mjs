@@ -157,4 +157,25 @@ check("a szerver üzenete megmarad a sorban", appLine401.includes("Authorization
 check("és az előző sikeres frissítés átfedése is benne van",
   /az előző sikeres frissítés \(\d+:\d\d:\d\d\) alatt 1 app-kérés futott \(SubjectApplication\/SchedulableSubjects\)/.test(appLine401), true);
 
+console.log("K) Corvinus (#22): az app a címsor írásmódjával hívja az API-t, a figyelő akkor is látja");
+hook.setSendGate(null);
+wire.length = 0; starts.length = 0;
+const seenCalls = []; const offSeen = hook.onApiCall(call => seenCalls.push(`${call.path} ${call.status}`));
+const before = hook.observedCallCount();
+const odd = new FakeXHR(); odd.open("GET", "https://neptun.bme.hu/HALLGATOI/api/ExamRegistration/GetExamsList?sortAndPage.firstRow=0", true); odd.send(null);
+await sleep(5); odd.finish(200); await sleep(10);
+check("a más írásmódú API-hívás indulóként megjelenik", starts.join(","), "ExamRegistration/GetExamsList");
+check("a válaszát is látja, az útvonal a kérdőjelig tart", seenCalls.join(","), "ExamRegistration/GetExamsList 200");
+check("és beleszámít a látott hívásokba", hook.observedCallCount(), before + 1);
+const foreign = new FakeXHR(); foreign.open("GET", "https://neptun.bme.hu/masik/api/Valami", true); foreign.send(null);
+await sleep(5); foreign.finish(200); await sleep(10);
+check("más útvonal alatti kérés továbbra sem az appé", hook.observedCallCount(), before + 1);
+offSeen();
+
+console.log("L) a napló fejléce megmondja, él-e a hálózatfigyelő");
+const statusLine = m.diagDump().split("\n").find(l => l.startsWith("hálózatfigyelő:")) ?? "";
+check("van ilyen sor, és azt mondja: működik, ennyi app-hívással", /^hálózatfigyelő: működik \(\d+ app-hívást látott\)$/.test(statusLine), true);
+const headerLines = m.diagDump().split("\n"); const statusAt = headerLines.findIndex(l => l.startsWith("hálózatfigyelő:"));
+check("a sor a fejlécben van (a megnyitás-sor előtt)", statusAt > 0 && statusAt < headerLines.findIndex(l => l.startsWith("az oldal megnyitva:")), true);
+
 const failed = results.filter(r => !r).length; console.log(failed === 0 ? `MIND A(Z) ${results.length} RENDBEN` : `${failed} BUKOTT`); process.exit(failed ? 1 : 0);
