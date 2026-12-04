@@ -1,5 +1,5 @@
 import { api, ApiError, apiPost } from "../core/api";
-import { diag } from "../core/diag";
+import { diag, sanitize } from "../core/diag";
 import { log } from "../core/env";
 import { cloneAppButton, inject, visibleText } from "../core/inject";
 import type { NpuModule } from "../core/modules";
@@ -283,24 +283,105 @@ function dateTextShows(text: string, parts: DateParts): boolean {
 
 const squash = (value: string): string => (value ?? "").replace(/\s+/g, "").toUpperCase();
 
-export function matchExam(row: RowFacts, exams: ListedExam[]): ListedExam | null {
+// Why a row did or did not get its button. A student reported rows without
+// one (issue #25) and the log could not say which of these it was.
+export type RowVerdict =
+  | "matched"
+  | "ambiguous" // several exams with this subject, course and time
+  | "no-subject" // the subject above the table is not in the server's list
+  | "no-course" // the subject is, but none of its exams has this course code
+  | "no-date" // subject and course fit, the time shown fits none of them
+  | "no-title" // nothing readable above the table
+  | "no-date-cell" // the row shows no time (the column may be hidden)
+  | "no-course-cell"; // the row shows no course code (likewise)
+
+export function judgeRow(row: RowFacts, exams: ListedExam[]): { exam: ListedExam | null; verdict: RowVerdict } {
   const code = squash(row.subjectCode);
   const name = squash(row.subjectName);
   const course = squash(row.courseCode);
-  if ((!code && !name) || !course) {
-    return null;
+  const none = (verdict: RowVerdict) => ({ exam: null, verdict });
+  if (!code && !name) {
+    return none("no-title");
   }
-  const fits = exams.filter(exam => {
-    if (code ? squash(exam.subjectCode) !== code : squash(exam.subjectName) !== name) {
-      return false;
-    }
-    if (squash(exam.courseCode) !== course) {
-      return false;
-    }
+  if (!(row.dateText ?? "").trim()) {
+    return none("no-date-cell");
+  }
+  if (!course) {
+    return none("no-course-cell");
+  }
+  const ofSubject = exams.filter(exam => (code ? squash(exam.subjectCode) === code : squash(exam.subjectName) === name));
+  if (ofSubject.length === 0) {
+    return none("no-subject");
+  }
+  const ofCourse = ofSubject.filter(exam => squash(exam.courseCode) === course);
+  if (ofCourse.length === 0) {
+    return none("no-course");
+  }
+  const fits = ofCourse.filter(exam => {
     const parts = partsOf(exam.fromDate);
     return !!parts && dateTextShows(row.dateText, parts);
   });
-  return fits.length === 1 ? fits[0] : null;
+  if (fits.length === 0) {
+    return none("no-date");
+  }
+  return fits.length === 1 ? { exam: fits[0], verdict: "matched" } : none("ambiguous");
+}
+
+export function matchExam(row: RowFacts, exams: ListedExam[]): ListedExam | null {
+  return judgeRow(row, exams).exam;
+}
+
+const VERDICT_TEXT: Array<[RowVerdict, (count: number) => string]> = [
+  ["ambiguous", n => `${n} sor több vizsgára is illik (azonos tárgy, kurzus és időpont)`],
+  ["no-subject", n => `${n} sor tárgya nincs a szerver listáján`],
+  ["no-course", n => `${n} sor kurzuskódja nincs a tárgy vizsgái között`],
+  ["no-date", n => `${n} sor időpontja egyik vizsgával sem egyezik`],
+  ["no-title", n => `${n} sorból nem olvasható ki a tárgy`],
+  ["no-date-cell", n => `${n} sorban nincs időpont`],
+  ["no-course-cell", n => `${n} sorban nincs kurzuskód`],
+];
+
+/** One log line about the rows on the page: counts only, no subject and no date. */
+export function summarizeRows(verdicts: RowVerdict[], knownExams: number): string | null {
+  if (verdicts.length === 0) {
+    return null;
+  }
+  const count = (verdict: RowVerdict) => verdicts.filter(v => v === verdict).length;
+  const matched = count("matched");
+  const listed = `(a szerver listáján ${knownExams} vizsga)`;
+  if (matched === verdicts.length) {
+    return `${verdicts.length} vizsgasor, mind köthető vizsgához ${listed}`;
+  }
+  const reasons = VERDICT_TEXT.filter(([verdict]) => count(verdict) > 0).map(([verdict, text]) => text(count(verdict)));
+  return `${verdicts.length} vizsgasor, ${matched} köthető vizsgához ${listed}; gomb nélkül ${verdicts.length - matched}: ${reasons.join(", ")}`;
+}
+
+/** How a text is laid out, without what it says: "2026. december 14." → "####. aaaaaaaa ##.". */
+export function shapeOf(text: string): string {
+  return (text ?? "").replace(/\d/g, "#").replace(/\p{L}/gu, "a").slice(0, 40);
+}
+
+const REFUSAL_LOG_CHARS = 200;
+
+/**
+ * The log line for a refused signup, with the server's reason (issue #30: a
+ * bare "HTTP 500" said nothing). The reason is the institution's sentence
+ * ("Nincs vizsgajelentkezési időszak!"), but it is scrubbed like every server
+ * text that reaches the log, and the student's own Neptun code is taken out.
+ */
+export function refusalLogLine(error: unknown, attempt: number, user: string | null): string {
+  const status = error instanceof ApiError ? `HTTP ${error.status}` : "hálózati hiba";
+  let reason = sanitize(error instanceof Error ? error.message : String(error));
+  // Only as a word of its own, so a code that happens to spell part of a word
+  // does not chew the sentence up.
+  const code = (user ?? "").split("@")[0].replace(/[^A-Za-z0-9]/g, "");
+  if (code.length >= 4) {
+    reason = reason.replace(new RegExp(`(^|[^A-Za-z0-9])${code}(?![A-Za-z0-9])`, "gi"), "$1<kód>");
+  }
+  if (reason.length > REFUSAL_LOG_CHARS) {
+    reason = `${reason.slice(0, REFUSAL_LOG_CHARS)}…`;
+  }
+  return `vizsgatervező: jelentkezés elutasítva (${status}, ${attempt}. próba)${reason ? `: ${reason}` : ""}`;
 }
 
 // --- what a card says about an exam ----------------------------------------
@@ -350,7 +431,9 @@ interface Card {
   retryTimer?: number;
 }
 
-function rowFacts(row: HTMLElement): RowFacts | null {
+// What a row shows; a part it does not show is an empty string, and judgeRow
+// names the missing part.
+function rowFacts(row: HTMLElement): RowFacts {
   // The subject's title sits above the table, in the nearest block that has one.
   let title: Element | null = null;
   for (let node = row.parentElement; node && !title; node = node.parentElement) {
@@ -359,18 +442,17 @@ function rowFacts(row: HTMLElement): RowFacts | null {
       break;
     }
   }
-  const dateText = visibleText(row.querySelector(".cdk-column-fromDate"));
-  const courseCode = visibleText(row.querySelector(".cdk-column-courseCode"));
-  if (!title || !dateText || !courseCode) {
-    return null;
-  }
   return {
-    subjectName: visibleText(title.querySelector(".title-wrapper__title")),
-    subjectCode: visibleText(title.querySelector(".title-wrapper__description")),
-    dateText,
-    courseCode,
+    subjectName: visibleText(title?.querySelector(".title-wrapper__title")),
+    subjectCode: visibleText(title?.querySelector(".title-wrapper__description")),
+    dateText: visibleText(row.querySelector(".cdk-column-fromDate")),
+    courseCode: visibleText(row.querySelector(".cdk-column-courseCode")),
   };
 }
+
+const ROW_SELECTOR = "neptun-exam-registration tr.mat-mdc-row";
+// Angular draws the rows a moment after the list arrives.
+const ROW_REPORT_DELAY_MS = 1500;
 
 export const examPlanner: NpuModule = {
   id: "examPlanner",
@@ -380,11 +462,20 @@ export const examPlanner: NpuModule = {
     // the rows the planner buttons sit on start at the top of the page.
     const panel = createPanel("npu-exam-planner", "NPU · Vizsgatervező", () => ({
       left: 10,
-      height: 300,
-      top: Math.max(90, window.innerHeight - 300 - 44),
+      height: 360,
+      top: Math.max(90, window.innerHeight - 360 - 44),
     }));
     let destroyed = false;
 
+    // Said first and always: a student planned five exams "well in advance" and
+    // waited for them to be taken at the opening (issue #28).
+    const manualNote = el(
+      `<div class="npu-item npu-item--yellow" style="display:block; margin:0 0 8px">` +
+        `<span class="npu-item__title" style="display:block">A tervező magától nem jelentkezik.</span>` +
+        `<span class="npu-item__meta" style="display:block">A jelentkezés nyitása után te indítod a felvételt innen: ` +
+        `kártyánként a „Felvétel”, több vizsgánál a „Mindet felveszi” gombbal.</span>` +
+        `</div>`
+    );
     const header = el(`<div class="npu-note">Vizsgák betöltése...</div>`);
     const reloadNote = el(
       `<div class="npu-note" style="display:none">A Neptun saját listája az oldal újratöltése után mutatja a ` +
@@ -396,10 +487,10 @@ export const examPlanner: NpuModule = {
     const list = el(`<div class="npu-list" style="margin-top:8px"></div>`);
     const emptyNote = el(
       `<div class="npu-note" style="display:none">Még nincs betervezett vizsga. A vizsgalista soraiban az ` +
-        `„NPU: tervezőbe” gombbal válogathatsz, akár a jelentkezés nyitása előtt is; nyitás után innen egy ` +
-        `kattintással felveheted őket.</div>`
+        `„NPU: tervezőbe” gombbal válogathatsz, akár a jelentkezés nyitása előtt is. Ha egy soron nincs ilyen ` +
+        `gomb, azt a vizsgát a szkript nem tudta egyértelműen azonosítani: azt a Neptun saját gombjával vedd fel.</div>`
     );
-    panel.body.append(header, reloadNote, allButton, list, emptyNote);
+    panel.body.append(manualNote, header, reloadNote, allButton, list, emptyNote);
 
     const cards = new Map<string, Card>();
     const timers = new Set<number>();
@@ -503,8 +594,7 @@ export const examPlanner: NpuModule = {
       } catch (error) {
         card.status = "idle";
         const message = error instanceof ApiError ? error.message : String(error);
-        const status = error instanceof ApiError ? `HTTP ${error.status}` : "hálózati hiba";
-        diag(`vizsgatervező: jelentkezés elutasítva (${status}, ${card.attempts}. próba)`, "routine");
+        diag(refusalLogLine(error, card.attempts, userKey()), "routine");
         card.errorBox.textContent = `${new Date().toLocaleTimeString("hu-HU")} · ${message}`;
         card.errorBox.style.display = "block";
         renderActions(card);
@@ -640,15 +730,47 @@ export const examPlanner: NpuModule = {
     });
 
     // --- the planner button on Neptun's own rows ----------------------------
-    const examOfRow = (row: HTMLElement): ListedExam | null => {
-      const facts = rowFacts(row);
-      return facts ? matchExam(facts, [...known.values()]) : null;
+    const examOfRow = (row: HTMLElement): ListedExam | null => matchExam(rowFacts(row), [...known.values()]);
+
+    // What the rows on the page came to, for the diagnostic log: written when
+    // it changes, a moment after the rows had time to appear.
+    let rowReport = "";
+    let rowReportTimer: number | undefined;
+    const reportRows = (): void => {
+      rowReportTimer = undefined;
+      if (destroyed || known.size === 0) {
+        return;
+      }
+      const exams = [...known.values()];
+      const judged = [...document.querySelectorAll<HTMLElement>(ROW_SELECTOR)].map(row => {
+        const facts = rowFacts(row);
+        return { facts, verdict: judgeRow(facts, exams).verdict };
+      });
+      const summary = summarizeRows(judged.map(item => item.verdict), exams.length);
+      if (!summary || summary === rowReport) {
+        return;
+      }
+      rowReport = summary;
+      const unmatched = judged.filter(item => item.verdict !== "matched");
+      // The layout of one time that fitted nothing, digits and letters masked:
+      // enough to see a date format the matching does not know.
+      const odd = judged.find(item => item.verdict === "no-date");
+      diag(
+        `vizsgatervező: ${summary}${odd ? ` [az időpont alakja: ${shapeOf(odd.facts.dateText)}]` : ""}`,
+        unmatched.length > 0 ? "essential" : "routine"
+      );
+    };
+    const scheduleRowReport = (): void => {
+      if (rowReportTimer === undefined && !destroyed) {
+        rowReportTimer = window.setTimeout(reportRows, ROW_REPORT_DELAY_MS);
+      }
     };
 
     const rowControls = inject({
       id: "exam-plan",
-      hostSelector: "neptun-exam-registration tr.mat-mdc-row",
+      hostSelector: ROW_SELECTOR,
       attach(row) {
+        scheduleRowReport();
         const actions =
           row.querySelector<HTMLElement>("td.table-actions .table-actions__wrapper") ??
           row.querySelector<HTMLElement>("td.table-actions");
@@ -668,7 +790,9 @@ export const examPlanner: NpuModule = {
         button.dataset.npuControl = "exam-plan";
         button.setAttribute("aria-label", label);
         button.removeAttribute("aria-describedby");
-        button.title = planned ? "Kivétel az NPU vizsgatervezőjéből" : "Hozzáadás az NPU vizsgatervezőjéhez";
+        button.title = planned
+          ? "Kivétel az NPU vizsgatervezőjéből"
+          : "Hozzáadás az NPU vizsgatervezőjéhez (a felvételt nyitás után te indítod a panelről)";
         button.addEventListener("click", event => {
           event.stopPropagation();
           // Resolve again at click time: Angular reuses rows, and after a
@@ -699,6 +823,7 @@ export const examPlanner: NpuModule = {
         rowSignature = signature;
         rowControls.refresh();
       }
+      scheduleRowReport();
     };
 
     const remember = (exams: ListedExam[]): void => {
@@ -726,10 +851,7 @@ export const examPlanner: NpuModule = {
         remember(exams);
         consecutiveErrors = 0;
         prunePast();
-        setHeader(
-          `Betervezett vizsgák: a jelentkezés nyitása után innen egy kattintással felveheted őket ` +
-            `(frissítve ${new Date().toLocaleTimeString("hu-HU")}).`
-        );
+        setHeader(`Vizsgalista frissítve: ${new Date().toLocaleTimeString("hu-HU")}.`);
       } catch (error) {
         // One hiccup in the opening rush should not paint the panel red.
         consecutiveErrors++;
@@ -802,6 +924,7 @@ export const examPlanner: NpuModule = {
       unsubscribe();
       rowControls();
       window.clearTimeout(debounceTimer);
+      window.clearTimeout(rowReportTimer);
       window.clearInterval(pollTimer);
       document.removeEventListener(PLAN_EVENT, onPlanChanged);
       document.removeEventListener("visibilitychange", onVisible);

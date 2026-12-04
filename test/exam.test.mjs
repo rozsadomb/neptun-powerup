@@ -147,6 +147,52 @@ const fetched = await m.fetchExams();
 check("a vizsgalista végpontja, minden sorral", gets[0], "ExamRegistration/GetExamsList?sortAndPage.firstRow=0&sortAndPage.lastRow=9999");
 check("laposítva jön vissza", fetched.map(e => e.key), ["e1:c1"]);
 
+console.log("\nI) ha egy sor nem kap gombot, az ítélet megmondja, miért (#25)");
+const verdict = (r, exams = flat) => m.judgeRow(r, exams).verdict;
+check("egyértelmű sor", verdict(row()), "matched");
+check("az ítélet a vizsgát is adja", m.judgeRow(row(), flat).exam?.key, "e1:c1");
+check("két vizsga azonos tárggyal, kurzussal és időponttal", verdict(row(), twins), "ambiguous");
+check("ilyenkor nincs vizsga", m.judgeRow(row(), twins).exam, null);
+check("a tárgy nincs a szerver listáján", verdict(row({ subjectCode: "BMEXX00", subjectName: "Más" })), "no-subject");
+check("a kurzuskód nincs a tárgy vizsgái között", verdict(row({ courseCode: "EHU04GT" })), "no-course");
+check("az időpont nem egyezik", verdict(row({ dateText: "2026. december 15. 14:00" })), "no-date");
+check("nem olvasható tárgycím", verdict(row({ subjectCode: "", subjectName: "" })), "no-title");
+check("nincs időpont a sorban", verdict(row({ dateText: "" })), "no-date-cell");
+check("nincs kurzuskód a sorban", verdict(row({ courseCode: "" })), "no-course-cell");
+check("a matchExam ugyanazt adja, mint eddig", [m.matchExam(row(), flat)?.key, m.matchExam(row(), twins), m.matchExam(row({ courseCode: "" }), flat)], ["e1:c1", null, null]);
+
+console.log("\nJ) a sorok összegzése a naplóba: csak számok, se tárgy, se időpont");
+check("mind kapott gombot", m.summarizeRows(["matched", "matched", "matched"], 12), "3 vizsgasor, mind köthető vizsgához (a szerver listáján 12 vizsga)");
+check("a gomb nélküliek okonként",
+  m.summarizeRows(["matched", "ambiguous", "ambiguous", "no-course-cell", "no-date", "no-subject", "no-course", "no-title", "no-date-cell"], 20),
+  "9 vizsgasor, 1 köthető vizsgához (a szerver listáján 20 vizsga); gomb nélkül 8: " +
+  "2 sor több vizsgára is illik (azonos tárgy, kurzus és időpont), 1 sor tárgya nincs a szerver listáján, " +
+  "1 sor kurzuskódja nincs a tárgy vizsgái között, 1 sor időpontja egyik vizsgával sem egyezik, " +
+  "1 sorból nem olvasható ki a tárgy, 1 sorban nincs időpont, 1 sorban nincs kurzuskód");
+check("nincs sor: nincs mit mondani", m.summarizeRows([], 5), null);
+check("a dátum alakja számok és betűk nélkül", m.shapeOf("2026. december 14. 14:00"), "####. aaaaaaaa ##. ##:##");
+check("hosszú szövegből csak az eleje", m.shapeOf("x".repeat(100)).length, 40);
+
+console.log("\nK) az elutasítás szövege a naplóba kerül, szűrve (#30)");
+const refusal = new m.core.ApiError("A vizsgajelentkezés nem engedélyezett. Nincs vizsgajelentkezési időszak!", 500);
+check("a szerver szövege benne van", m.refusalLogLine(refusal, 1, "ABC123@neptun.bme.hu/hallgatoi"),
+  "vizsgatervező: jelentkezés elutasítva (HTTP 500, 1. próba): A vizsgajelentkezés nem engedélyezett. Nincs vizsgajelentkezési időszak!");
+check("a saját Neptun-kód nem",
+  m.refusalLogLine(new m.core.ApiError("Az ABC123 kódú hallgató (abc123) nem jelentkezhet.", 500), 2, "ABC123@neptun.bme.hu/hallgatoi"),
+  "vizsgatervező: jelentkezés elutasítva (HTTP 500, 2. próba): Az <kód> kódú hallgató (<kód>) nem jelentkezhet.");
+check("a kód csak önálló szóként tűnik el, szó belsejéből nem",
+  m.refusalLogLine(new m.core.ApiError("A VIZSGAjelentkezés lezárult (VIZSGA).", 500), 1, "VIZSGA@neptun.bme.hu/hallgatoi"),
+  "vizsgatervező: jelentkezés elutasítva (HTTP 500, 1. próba): A VIZSGAjelentkezés lezárult (<kód>).");
+check("azonosító, email, hosszú szám sem",
+  m.refusalLogLine(new m.core.ApiError("Hiba: 3f2504e0-4f89-11d3-9a0c-0305e82c3301, valaki@pelda.hu, 12345678", 500), 1, null),
+  "vizsgatervező: jelentkezés elutasítva (HTTP 500, 1. próba): Hiba: <guid>, <email>, <szám>");
+check("hosszú szövegből legfeljebb 200 karakter", m.refusalLogLine(new m.core.ApiError("ő".repeat(500), 500), 1, null).endsWith(": " + "ő".repeat(200) + "…"), true);
+check("hálózati hibánál a hiba neve", m.refusalLogLine(new TypeError("Failed to fetch"), 3, null), "vizsgatervező: jelentkezés elutasítva (hálózati hiba, 3. próba): Failed to fetch");
+
+console.log("\nL) a panel kimondja, hogy a felvétel kattintásra indul (#28)");
+const plannerSource = (await import("node:fs")).readFileSync("src/modules/examPlanner.ts", "utf8");
+check("a panelen ott a figyelmeztetés", plannerSource.includes("A tervező magától nem jelentkezik"), true);
+
 const failed = results.filter(r => !r).length;
 console.log(failed === 0 ? `MIND A(Z) ${results.length} RENDBEN` : `${failed} BUKOTT`);
 process.exit(failed ? 1 : 0);

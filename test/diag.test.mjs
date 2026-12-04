@@ -172,6 +172,8 @@ console.log("\nF) a fejléc kiegészíthető: a modulkapcsolók állása a napl�
   check("a null és a hibázó szolgáltató nem ad sort", lines.filter(l => l === "" || l.includes("hibás")).length, 1);
   remove();
   check("leiratkozás után eltűnik", d.diagDump().includes("kikapcsolva: Kidobásvédelem"), false);
+  check("a fejléc megmondja, hogy az elutasított vizsgajelentkezés szövege is benne lehet",
+    /a szerver hibaüzenete elutasított frissítésnél és vizsgajelentkezésnél \(token\/GUID\/email\/hosszú szám kiszűrve\)/.test(d.diagDump()), true);
 }
 
 const failed = results.filter(r => !r).length;

@@ -10,11 +10,11 @@ import { VERSION } from "./env";
 //
 // Recorded: timestamps, HTTP statuses, durations, the tab's visibility, the
 // paths of the app's own API calls (query strings stripped), the server's
-// error message on a rejected refresh (tokens, GUIDs, e-mail addresses and
-// long numbers replaced), the server's clock offset, the app's mount path
-// and the browser's user-agent string.
+// error message on a rejected refresh and on a refused exam signup (tokens,
+// GUIDs, e-mail addresses and long numbers replaced), the server's clock
+// offset, the app's mount path and the browser's user-agent string.
 // Never recorded: tokens, cookies, the Neptun code, names, request or
-// response bodies other than that one scrubbed error message, URL parameters.
+// response bodies other than those scrubbed error messages, URL parameters.
 //
 // The log must stay useful when it is long. A hidden tab writes one
 // throttled-tick line per minute for hours (the NJE log: 5 hours, 266 lines
@@ -252,8 +252,8 @@ export function diagDump(): string {
     `az oldal megnyitva: ${hhmmss(pageLoadedAt)}, a napló kezdete: ${hhmmss(startedAt)} (${new Date(startedAt).toISOString()})`,
     ...(evicted > 0 ? [`a memóriakorlát miatt ${evicted} régi sor már nincs meg (a zaj és a rutin sorok mennek először)`] : []),
     `tartalom: időpontok, HTTP-státuszok, időtartamok, fül-láthatóság, az app saját kéréseinek útvonala,`,
-    `  a szerver hibaüzenete elutasított frissítésnél (token/GUID/email/hosszú szám kiszűrve), szerver-óraeltérés.`,
-    `NEM tartalmaz: tokent, sütit, Neptun-kódot, nevet, kérés/válasz tartalmat (a fenti egy hibaüzeneten kívül).`,
+    `  a szerver hibaüzenete elutasított frissítésnél és vizsgajelentkezésnél (token/GUID/email/hosszú szám kiszűrve), szerver-óraeltérés.`,
+    `NEM tartalmaz: tokent, sütit, Neptun-kódot, nevet, kérés/válasz tartalmat (a fenti hibaüzeneteken kívül).`,
     "",
   ].join("\n");
   const budget = MAX_DUMP_CHARS - header.length;
