@@ -5,6 +5,10 @@
 // legutóbbi oldal), az a telepítés címéhez (gép + az app útvonala) kötve
 // tárolódik: egy másik oldal se kiolvasni, se átírni nem tudja.
 //
+// A hallgató saját adata (figyelések, vizsgaterv) a számozott testvérgépeken
+// közös (hallgato1…5.neptun.elte.hu, neptun2/neptun3.ppke.hu): ez ugyanaz a
+// Neptun több gépen. A tárolt belépés (jelszó) a pontos gépen marad.
+//
 // Ugyanitt: a tárgyfigyelő „azonnal fel is veszi” kapcsolója a hallgató saját
 // figyelését állítja (0.11.0 óta a régi, közös listába írt, így se nem
 // érvényesült, se nem maradt a hallgatónál).
@@ -55,12 +59,13 @@ const keys = o => Object.keys(o ?? {}).sort();
 const watch = { subjectId: "a", courseId: "b", curriculumTemplateId: "c", curriculumTemplateLineId: "l", termId: "t", termValue: 1, subjectTitle: "Analízis", courseCode: "A1", courseType: "E" };
 localStorage.setItem("npu-ng:data", JSON.stringify({
   watchesByUser: { ABC123: { "a:b": { ...watch, key: "a:b", autoSignup: true, addedAt: "2026-09-01T10:00:00.000Z" } } },
-  examPlanByUser: { ABC123: { "e1:c1": { key: "e1:c1", examId: "e1", courseId: "c1", subjectId: "s1", subjectCode: "BMETE90", subjectName: "Analízis 1", fromDate: "2026-12-14T10:00:00", addedAt: "2026-11-20T10:00:00.000Z" } } },
+  examPlanByUser: { PPKE01: { "p1:c1": { key: "p1:c1", examId: "p1", courseId: "c1", subjectId: "s1", subjectCode: "BBNSF", subjectName: "Logika", fromDate: "2026-12-15T09:00:00", addedAt: "2026-11-25T10:00:00.000Z" } }, ABC123: { "e1:c1": { key: "e1:c1", examId: "e1", courseId: "c1", subjectId: "s1", subjectCode: "BMETE90", subjectName: "Analízis 1", fromDate: "2026-12-14T10:00:00", addedAt: "2026-11-20T10:00:00.000Z" } } },
   watches: { "x:y": { ...watch, key: "x:y", subjectId: "x", courseId: "y", subjectTitle: "Valaki másé", autoSignup: true } },
   logins: {
     "neptun.bme.hu": { ABC123: { password: "cGFzcw==" } },
     "host.sdakft.hu": { MOME01: { password: "bW9tZQ==" } },
     "neptun.pelda.hu": { ROOT01: { password: "cm9vdA==" } },
+    "hallgato5.neptun.elte.hu": { ELTE01: { password: "ZWx0ZQ==" } },
   },
   backToLastPage: { enabled: true, lastPage: "//gonosz.example/belepes" },
   settings: { modules: { keepAlive: false } },
@@ -155,6 +160,47 @@ console.log("\nJ) a <base> nem vihet idegen gépre");
 const odd = await open({ host: "neptun.bme.hu", baseHref: "/.//gonosz.example/", pathname: "/hallgatoi/login" });
 check("az API címe a saját gépen marad", odd.base.API_BASE, "/hallgatoi/api/");
 check("és nem kezdődik //-rel", odd.base.API_BASE.startsWith("//"), false);
+
+console.log("\nK) tükörgépek: a számozott testvérgépek egy telepítésnek számítanak (ELTE, PPKE, Metropolitan)");
+const plan9 = { key: "e9:c9", examId: "e9", courseId: "c9", subjectId: "s9", subjectCode: "IP-18", subjectName: "Programozás", fromDate: "2026-12-16T10:00:00" };
+const elte5 = await open({ host: "hallgato5.neptun.elte.hu", baseHref: "/", pathname: "/dashboard", code: "ELTE01" });
+check("a hallgatói adat kulcsa a gépcsalád", elte5.base.installKey(), "hallgato#.neptun.elte.hu");
+check("a pontos cím (belépés, legutóbbi oldal) marad a gép", elte5.base.siteKey(), "hallgato5.neptun.elte.hu");
+check("az ezen a gépen tárolt belépés megvan", keys(elte5.logins.storedLogins()), ["ELTE01"]);
+await elte5.user.ensureUser();
+elte5.addWatch({ ...watch, subjectId: "elte", courseId: "k1", subjectTitle: "Programozás", autoSignup: true });
+elte5.planner.addToPlan(plan9);
+await flush(elte5);
+const elte3 = await open({ host: "hallgato3.neptun.elte.hu", baseHref: "/", pathname: "/dashboard", code: "ELTE01" });
+await elte3.user.ensureUser();
+check("a másik gépen ott a figyelés", keys(elte3.getWatches()), ["elte:k1"]);
+check("az azonnali felvétel beállításával együtt", elte3.getWatches()["elte:k1"]?.autoSignup, true);
+check("és a vizsgaterv", keys(elte3.planner.getPlan()), ["e9:c9"]);
+check("a tárolt belépés viszont nem megy át a másik gépre", keys(elte3.logins.storedLogins()), []);
+const web = await open({ host: "valaki.web.elte.hu", baseHref: "/", pathname: "/neptun", code: "ELTE01" });
+await web.user.ensureUser();
+check("az egyetem egy másik oldala (nem testvérgép) nem lát figyelést", keys(web.getWatches()), []);
+check("se vizsgatervet", keys(web.planner.getPlan()), []);
+const plain = await open({ host: "hallgato.neptun.elte.hu", baseHref: "/", pathname: "/dashboard", code: "ELTE01" });
+await plain.user.ensureUser();
+check("a számozatlan névrokon sem", keys(plain.getWatches()), []);
+const ppke2 = await open({ host: "neptun2.ppke.hu", baseHref: "/hallgato_uj/", code: "PPKE01" });
+check("PPKE: a kulcs a gépcsalád + az útvonal", ppke2.base.installKey(), "neptun#.ppke.hu/hallgato_uj");
+await ppke2.user.ensureUser();
+check("a régi (cím nélküli) terv átkerül az első gépen", keys(ppke2.planner.getPlan()), ["p1:c1"]);
+await flush(ppke2);
+const ppke3 = await open({ host: "neptun3.ppke.hu", baseHref: "/hallgato_uj/", code: "PPKE01" });
+await ppke3.user.ensureUser();
+check("és a testvérgépen is látszik", keys(ppke3.planner.getPlan()), ["p1:c1"]);
+const ppkeOther = await open({ host: "neptun3.ppke.hu", baseHref: "/hallgato2_uj/", code: "PPKE01" });
+await ppkeOther.user.ensureUser();
+check("más útvonal más telepítés", keys(ppkeOther.planner.getPlan()), []);
+const local = await open({ host: "localhost:8788", baseHref: "/hallgato/", code: "LOC001" });
+check("egytagú gépnévnél a kapu száma nem változik", local.base.installKey(), "localhost:8788/hallgato");
+const ip = await open({ host: "127.0.0.1:8788", baseHref: "/hallgato/", code: "LOC001" });
+check("IP-címnél sem", ip.base.installKey(), "127.0.0.1:8788/hallgato");
+const deep = await open({ host: "neptun.kar2.pelda.hu", baseHref: "/hallgato/", code: "LOC001" });
+check("csak a gépnév első tagjának számai számítanak", deep.base.installKey(), "neptun.kar2.pelda.hu/hallgato");
 
 const failed = results.filter(r => !r).length;
 console.log(failed === 0 ? `MIND A(Z) ${results.length} RENDBEN` : `${failed} BUKOTT`);

@@ -52,19 +52,50 @@ export const APP_BASE: string = detect();
 export const API_BASE = `${APP_BASE}/api/`;
 
 /**
- * Which Neptun install this is: the machine plus the app's mount path, e.g.
+ * Exactly which site this is: the machine plus the app's mount path, e.g.
  * "neptun.bme.hu/hallgatoi".
  *
  * The userscript's storage is one blob shared by every page the script runs
  * on, and the script starts on anything that looks like Neptun — including a
- * page built to look like it, whose "API" can claim any Neptun code. So what
- * belongs to one student or one install (watches, exam plan, stored logins,
- * the last page) is stored under this key, where another site cannot read or
- * rewrite it. The path is part of it because one machine can host several
+ * page built to look like it, whose "API" can claim any Neptun code. So
+ * nothing a site may read back or act on is stored under a name another site
+ * can claim. The path is part of the key because one machine can host several
  * institutions (host.sdakft.hu/momehw and /bhfhw).
+ *
+ * This exact form is for what must never leave the machine it was saved on:
+ * a stored login is a password, and it is only ever offered to the very host
+ * it was typed into. (The last visited page lives here too.)
  */
 export function siteKey(): string {
   return (location.host + APP_BASE).toLowerCase();
+}
+
+// Several institutions run one Neptun on numbered sibling machines and send a
+// student to whichever is free: hallgato1…5.neptun.elte.hu, neptun2/neptun3
+// .ppke.hu, neptunweb1/2.metropolitan.hu. They are one install — the same
+// student, the same exams — so a plan made on one must be there on the next.
+//
+// Only the digits of the leftmost label are folded ("hallgato5" → "hallgato#"):
+// a sibling of that shape exists only where the institution's own DNS made
+// one. Folding to the whole domain would be simpler and wider than needed —
+// any other site under it (a student's "name.web.elte.hu") would then share
+// the key. A single-label host ("localhost:8788") and an IP are left alone.
+function mirrorFamily(host: string): string {
+  const lower = host.toLowerCase();
+  const firstDot = lower.indexOf(".");
+  if (firstDot < 0 || lower.startsWith("[") || /^[\d.]+(:\d+)?$/.test(lower)) {
+    return lower;
+  }
+  return lower.slice(0, firstDot).replace(/\d+/g, "#") + lower.slice(firstDot);
+}
+
+/**
+ * Which Neptun install this is, with its numbered mirrors counted as one:
+ * "hallgato#.neptun.elte.hu", "neptun#.ppke.hu/hallgato_uj". A student's own
+ * data (watches, exam plan) is stored under their Neptun code on this key.
+ */
+export function installKey(): string {
+  return mirrorFamily(location.host) + APP_BASE.toLowerCase();
 }
 
 /**

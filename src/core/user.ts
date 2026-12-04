@@ -1,5 +1,5 @@
 import { api } from "./api";
-import { siteKey } from "./base";
+import { installKey } from "./base";
 import * as storage from "./storage";
 
 // Who is logged in.
@@ -17,8 +17,10 @@ import * as storage from "./storage";
 // site's own API says it is, and the script also starts on a page that merely
 // looks like Neptun. So the key under which a student's data is stored is the
 // code AND the install it was said on ("ABC123@neptun.bme.hu/hallgatoi", see
-// siteKey). A look-alike site claiming the same code gets a different key, and
-// with it an empty plan and no watches — and cannot write into the real ones.
+// installKey). A look-alike site claiming the same code gets a different key,
+// and with it an empty plan and no watches — and cannot write into the real
+// ones. An install's numbered mirrors share the key: the plan made on
+// hallgato5.neptun.elte.hu is there on hallgato3.
 
 interface UserInfo {
   neptunCode: string;
@@ -28,7 +30,7 @@ let cached: { sessionId: string | null; code: string } | null = null;
 let inFlight: Promise<string | null> | null = null;
 
 function scoped(code: string): string {
-  return `${code}@${siteKey()}`;
+  return `${code}@${installKey()}`;
 }
 
 // Per-student data saved before it was tied to the install sits under the bare

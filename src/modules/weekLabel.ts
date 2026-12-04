@@ -1,5 +1,5 @@
 import { api } from "../core/api";
-import { siteKey } from "../core/base";
+import { installKey } from "../core/base";
 import { diag } from "../core/diag";
 import { injectCss } from "../core/dom";
 import type { NpuModule } from "../core/modules";
@@ -292,7 +292,7 @@ async function fetchPeriodEvents(ids: string[], now: Date): Promise<CalendarEven
 }
 
 export async function loadPeriods(now = new Date()): Promise<Period[]> {
-  const user = (await ensureUser()) ?? `anon@${siteKey()}`;
+  const user = (await ensureUser()) ?? `anon@${installKey()}`;
   const cached = storage.get<Cached>("weekLabel", user);
   if (cached && typeof cached.at === "number" && now.getTime() - cached.at < CACHE_MAX_AGE_MS && Array.isArray(cached.periods)) {
     diag(`hétszám: ${cached.periods.length} időszak a tárolóból (${summarize(cached.periods)})`, "routine");
