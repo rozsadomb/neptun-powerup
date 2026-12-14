@@ -1,4 +1,5 @@
-import { api, ApiError, apiPost } from "../core/api";
+import { api, ApiError, apiPost, isSessionLost } from "../core/api";
+import { armRetry } from "../core/autoRetry";
 import { log } from "../core/env";
 import type { NpuModule } from "../core/modules";
 import { observedCallCount, onApiCall } from "../core/netHook";
@@ -87,8 +88,6 @@ interface Card {
   retryTimer?: number;
 }
 
-const RETRY_INTERVAL_MS = 10_000;
-const MAX_RETRIES = 30;
 // Coalesce bursts: removing a subject with several courses fires one
 // UnScheduleCourse per course, and each would otherwise trigger a render of a
 // half-removed subject.
@@ -224,7 +223,8 @@ export const quickSignup: NpuModule = {
         `<button class="npu-button">${card.attempts > 0 ? "Újra" : "Felvétel"}</button>`
       ) as HTMLButtonElement;
       const retryLabel = el(
-        `<label class="npu-item__meta" style="display:flex;align-items:center;gap:4px;cursor:pointer">` +
+        `<label class="npu-item__meta" style="display:flex;align-items:center;gap:4px;cursor:pointer" ` +
+          `title="Ha a felvétel nem sikerül, 10 másodpercenként újrapróbálja, amíg nem sikerül, vagy amíg ki nem veszed a pipát. Csak addig megy, amíg ez az oldal nyitva van.">` +
           `<input type="checkbox" class="npu-retry">auto-újrapróba</label>`
       );
       const retryBox = retryLabel.querySelector<HTMLInputElement>(".npu-retry")!;
@@ -279,17 +279,8 @@ export const quickSignup: NpuModule = {
         card.errorBox.style.display = "block";
         renderActions(card);
         // Never arm a timer after cleanup: nothing would be left to clear it.
-        if (!destroyed && card.retryEnabled && card.attempts < MAX_RETRIES && card.retryTimer === undefined) {
-          const timer = window.setInterval(() => {
-            if (destroyed || !card.retryEnabled || card.attempts >= MAX_RETRIES || card.status === "done") {
-              stopRetry(card);
-              return;
-            }
-            if (card.status === "signing") {
-              return; // a previous attempt is still in flight
-            }
-            void attemptSignin(card, card.subject, true);
-          }, RETRY_INTERVAL_MS);
+        if (!destroyed && card.retryEnabled && card.retryTimer === undefined) {
+          const timer = armRetry(card, () => destroyed || isSessionLost(), () => void attemptSignin(card, card.subject, true), () => stopRetry(card));
           card.retryTimer = timer;
           timers.add(timer);
         }

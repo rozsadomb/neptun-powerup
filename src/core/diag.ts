@@ -171,9 +171,13 @@ function size(rows: Row[]): number {
 }
 
 // The text without the parts that differ from one repeat to the next (clock
-// times, durations), so repeats can be counted: "tick N p N mp késéssel …".
+// times, durations, which attempt it was), so repeats can be counted:
+// "tick N p N mp késéssel …", "… (HTTP 500, N. próba): …".
 function kind(text: string): string {
-  const stripped = text.replace(/\d{1,2}:\d{2}:\d{2}/g, "⋯").replace(/-?\d+ (p|mp)\b/g, "N $1");
+  const stripped = text
+    .replace(/\d{1,2}:\d{2}:\d{2}/g, "⋯")
+    .replace(/-?\d+ (p|mp)\b/g, "N $1")
+    .replace(/\d+\. próba/g, "N. próba");
   return stripped.length > KIND_MAX_CHARS ? `${stripped.slice(0, KIND_MAX_CHARS)}…` : stripped;
 }
 

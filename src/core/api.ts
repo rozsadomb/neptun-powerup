@@ -1,5 +1,5 @@
 import { API_BASE } from "./base";
-import { diag, diagContext, fmtDuration, hhmmss, sanitize } from "./diag";
+import { diag, diagContext, fmtDuration, hhmmss, sanitize, type DiagLevel } from "./diag";
 import { log } from "./env";
 import {
   appRequestEnded,
@@ -710,6 +710,26 @@ function parseErrorBody(body: string): string {
   return body.slice(0, 300);
 }
 
+// How loud one of our own responses is in the log. A failure matters, but the
+// same failure on the same path over and over does not: the planners'
+// auto-retry asks every ten seconds for as long as the student leaves it on,
+// and an hour of identical "500" lines would push everything else out of the
+// log. The first few tell the story, the rest are noise; a different status,
+// or a success, starts the count again.
+const LOUD_REPEATS = 3;
+const failureRuns = new Map<string, { status: number; count: number }>();
+
+function responseLogLevel(path: string, response: { ok: boolean; status: number }): DiagLevel {
+  if (response.ok) {
+    failureRuns.delete(path);
+    return "routine";
+  }
+  const run = failureRuns.get(path);
+  const count = run && run.status === response.status ? run.count + 1 : 1;
+  failureRuns.set(path, { status: response.status, count });
+  return count <= LOUD_REPEATS ? "essential" : "noise";
+}
+
 // Runs one NPU request through the gate: never while a refresh is in flight,
 // and counted as in flight itself so a refresh waits for it. Released before
 // any retry, so a refresh triggered by a 401 cannot wait on the very request
@@ -723,7 +743,7 @@ async function gatedFetch(path: string, call: () => Promise<Response>): Promise<
   const release = beginRequest();
   try {
     const response = await call();
-    diag(`npu → ${shortPath} ${response.status}`, response.ok ? "routine" : "essential");
+    diag(`npu → ${shortPath} ${response.status}`, responseLogLevel(shortPath, response));
     return response;
   } catch (error) {
     diag(`npu → ${shortPath} HÁLÓZATI HIBA: ${error instanceof Error ? error.message : String(error)}`);

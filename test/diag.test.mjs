@@ -176,6 +176,21 @@ console.log("\nF) a fejléc kiegészíthető: a modulkapcsolók állása a napl�
     /a szerver hibaüzenete elutasított frissítésnél és vizsgajelentkezésnél \(token\/GUID\/email\/hosszú szám kiszűrve\)/.test(d.diagDump()), true);
 }
 
+console.log("\nG) az újrapróba kihagyott sorai egy fajtának számítanak, akárhányadik próba");
+{
+  const d = await fresh();
+  quiet(() => {
+    for (let i = 0; i < 45; i++) d.diag(`töltelék ${i}`);
+    for (let i = 1; i <= 900; i++) {
+      d.diag("npu → ExamRegistration/SignUpForExam 500", "noise");
+      d.diag(`vizsgatervező: jelentkezés elutasítva (HTTP 500, ${i}. próba): A vizsga betelt.`, "noise");
+    }
+  });
+  const summary = d.diagDump().split("\n").find(l => /… \d+ sor kihagyva/.test(l)) ?? "";
+  check("az összegző egyben számolja a próbákat",
+    /\d{2,}× „vizsgatervező: jelentkezés elutasítva \(HTTP 500, N\. próba\): A vizsga betelt\.”/.test(summary), true);
+}
+
 const failed = results.filter(r => !r).length;
 console.log(failed === 0 ? `MIND A(Z) ${results.length} RENDBEN` : `${failed} BUKOTT`);
 process.exit(failed ? 1 : 0);

@@ -193,6 +193,65 @@ console.log("\nL) a panel kimondja, hogy a felvétel kattintásra indul (#28)");
 const plannerSource = (await import("node:fs")).readFileSync("src/modules/examPlanner.ts", "utf8");
 check("a panelen ott a figyelmeztetés", plannerSource.includes("A tervező magától nem jelentkezik"), true);
 
+console.log("\nM) az auto-újrapróba addig megy, amíg a hallgató le nem állítja (#32)");
+{
+  const realSetInterval = window.setInterval;
+  let tick = null, everyMs = null;
+  window.setInterval = (fn, ms) => { tick = fn; everyMs = ms; return 77; };
+  const card = { retryEnabled: true, status: "idle" };
+  let gone = false, attempts = 0, stops = 0;
+  const id = m.retry.armRetry(card, () => gone, () => { attempts++; }, () => { stops++; });
+  window.setInterval = realSetInterval;
+  const fire = () => tick && tick();
+  check("10 másodpercenként próbál", everyMs, 10000);
+  check("visszaadja az időzítőt, hogy le lehessen állítani", id, 77);
+  for (let i = 0; i < 500; i++) fire();
+  check("500 elutasítás után is próbál, magától nem áll le", [attempts, stops], [500, 0]);
+  card.status = "signing"; fire();
+  check("amíg az előző próba úton van, nem indít újat", [attempts, stops], [500, 0]);
+  card.status = "idle"; card.retryEnabled = false; fire();
+  check("a pipa kivétele leállítja", [attempts, stops], [500, 1]);
+  card.retryEnabled = true; card.status = "done"; fire();
+  check("a sikeres felvétel leállítja", [attempts, stops], [500, 2]);
+  card.status = "idle"; gone = true; fire();
+  check("leáll, ha a panel megszűnt vagy a belépés elveszett", [attempts, stops], [500, 3]);
+}
+const subjectSource = (await import("node:fs")).readFileSync("src/modules/quickSignup.ts", "utf8");
+for (const [name, source] of [["vizsgatervező", plannerSource], ["tárgyfelvevő", subjectSource]]) {
+  check(`a ${name} ezt a hurkot használja, próbaszám-korlát nélkül`,
+    source.includes("armRetry(") && !/MAX_RETRIES|attempts\s*(<|>=)/.test(source), true);
+  check(`a ${name} az elveszett belépésnél is leállítja`, /armRetry\([^;]*isSessionLost\(\)/s.test(source), true);
+}
+
+console.log("\nN) a hosszú újrapróba nem szorítja ki a napló többi sorát");
+{
+  const d = m.diagLog;
+  const quiet = async fn => { const real = console.log; console.log = () => {}; try { await fn(); } finally { console.log = real; } };
+  const refuse = async (status, times) => {
+    signupResponse = { status, body: { data: null, notification: [{ description: "A vizsga betelt." }] } };
+    for (let i = 0; i < times; i++) { await m.signUp({ examId: "e1", courseId: "c1" }).catch(() => {}); }
+  };
+  await quiet(async () => {
+    // A napló első 40 sora védett; a jelzőnek azon kívül kell lennie, különben a próba semmit nem mond.
+    for (let i = 0; i < 60; i++) { d.diag(`töltelék ${i}`); }
+    d.diag("JELZŐ: korábbi rutin sor", "routine");
+    await refuse(500, 600);
+    await refuse(409, 1);
+    await refuse(500, 600);
+  });
+  const dump = d.diagDump();
+  check("1200 elutasított próba után a korábbi sor megvan", dump.includes("JELZŐ: korábbi rutin sor"), true);
+  check("a közben jött másféle válasz megvan", dump.includes("SignUpForExam 409"), true);
+  check("az elutasítás maga is látszik", dump.includes("SignUpForExam 500"), true);
+  signupResponse = { status: 200, body: { data: { isWaiting: false }, notification: [] } };
+}
+
+console.log("\nO) az újrapróba ismétlődő elutasítása zaj a naplóban, az új válasz nem");
+check("újrapróba, ugyanaz a válasz: zaj", m.refusalLogLevel(true, "A vizsga betelt.", "A vizsga betelt."), "noise");
+check("újrapróba, más válasz: látszik", m.refusalLogLevel(true, "A vizsga betelt.", "Nincs vizsgajelentkezési időszak!"), "routine");
+check("az első elutasítás látszik", m.refusalLogLevel(true, undefined, "A vizsga betelt."), "routine");
+check("a kézi kattintás mindig látszik", m.refusalLogLevel(false, "A vizsga betelt.", "A vizsga betelt."), "routine");
+
 const failed = results.filter(r => !r).length;
 console.log(failed === 0 ? `MIND A(Z) ${results.length} RENDBEN` : `${failed} BUKOTT`);
 process.exit(failed ? 1 : 0);

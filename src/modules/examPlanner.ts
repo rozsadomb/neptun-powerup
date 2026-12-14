@@ -1,5 +1,6 @@
-import { api, ApiError, apiPost } from "../core/api";
-import { diag, sanitize } from "../core/diag";
+import { api, ApiError, apiPost, isSessionLost } from "../core/api";
+import { armRetry } from "../core/autoRetry";
+import { diag, sanitize, type DiagLevel } from "../core/diag";
 import { log } from "../core/env";
 import { cloneAppButton, inject, visibleText } from "../core/inject";
 import type { NpuModule } from "../core/modules";
@@ -80,8 +81,6 @@ const SIGNUP_PATH = "ExamRegistration/SignUpForExam";
 // The app's calls after which the list we show may be out of date.
 const MUTATING_PATHS = [SIGNUP_PATH, "ExamRegistration/UnSubscribe", "Exam/ChangeExam"];
 
-const RETRY_INTERVAL_MS = 10_000;
-const MAX_RETRIES = 30;
 const HOOK_DEBOUNCE_MS = 400;
 // Head counts change slowly outside the opening rush, and during it the
 // student is clicking, not reading them.
@@ -384,6 +383,15 @@ export function refusalLogLine(error: unknown, attempt: number, user: string | n
   return `vizsgatervező: jelentkezés elutasítva (${status}, ${attempt}. próba)${reason ? `: ${reason}` : ""}`;
 }
 
+/**
+ * How loud a refused signup is in the log. The auto-retry asks every ten
+ * seconds for as long as the student leaves it on; the same answer again says
+ * nothing new, so it is noise. A new answer, and every click, is shown.
+ */
+export function refusalLogLevel(viaRetry: boolean, previous: string | undefined, current: string): DiagLevel {
+  return viaRetry && previous === current ? "noise" : "routine";
+}
+
 // --- what a card says about an exam ----------------------------------------
 
 export type ExamState = "registered" | "full" | "open";
@@ -429,6 +437,8 @@ interface Card {
   doneText: string;
   retryEnabled: boolean;
   retryTimer?: number;
+  /** The server's last answer, so a retry that gets the same one stays quiet in the log. */
+  lastRefusal?: string;
 }
 
 // What a row shows; a part it does not show is an empty string, and judgeRow
@@ -543,7 +553,8 @@ export const examPlanner: NpuModule = {
       }
       const button = el(`<button class="npu-button" type="button">${card.attempts > 0 ? "Újra" : "Felvétel"}</button>`) as HTMLButtonElement;
       const retryLabel = el(
-        `<label class="npu-item__meta" style="display:flex;align-items:center;gap:4px;cursor:pointer">` +
+        `<label class="npu-item__meta" style="display:flex;align-items:center;gap:4px;cursor:pointer" ` +
+          `title="Ha a jelentkezés nem sikerül, 10 másodpercenként újrapróbálja, amíg nem sikerül, vagy amíg ki nem veszed a pipát. Csak addig megy, amíg ez az oldal nyitva van.">` +
           `<input type="checkbox" class="npu-retry">auto-újrapróba</label>`
       );
       const retryBox = retryLabel.querySelector<HTMLInputElement>(".npu-retry")!;
@@ -594,22 +605,14 @@ export const examPlanner: NpuModule = {
       } catch (error) {
         card.status = "idle";
         const message = error instanceof ApiError ? error.message : String(error);
-        diag(refusalLogLine(error, card.attempts, userKey()), "routine");
+        diag(refusalLogLine(error, card.attempts, userKey()), refusalLogLevel(viaRetry, card.lastRefusal, message));
+        card.lastRefusal = message;
         card.errorBox.textContent = `${new Date().toLocaleTimeString("hu-HU")} · ${message}`;
         card.errorBox.style.display = "block";
         renderActions(card);
         // Never arm a timer after cleanup: nothing would be left to clear it.
-        if (!destroyed && card.retryEnabled && card.attempts < MAX_RETRIES && card.retryTimer === undefined) {
-          const timer = window.setInterval(() => {
-            if (destroyed || !card.retryEnabled || card.attempts >= MAX_RETRIES || card.status === "done") {
-              stopRetry(card);
-              return;
-            }
-            if (card.status === "signing") {
-              return; // the previous attempt is still in flight
-            }
-            void attemptSignup(card, true);
-          }, RETRY_INTERVAL_MS);
+        if (!destroyed && card.retryEnabled && card.retryTimer === undefined) {
+          const timer = armRetry(card, () => destroyed || isSessionLost(), () => void attemptSignup(card, true), () => stopRetry(card));
           card.retryTimer = timer;
           timers.add(timer);
         }
