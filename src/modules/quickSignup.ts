@@ -224,7 +224,7 @@ export const quickSignup: NpuModule = {
       ) as HTMLButtonElement;
       const retryLabel = el(
         `<label class="npu-item__meta" style="display:flex;align-items:center;gap:4px;cursor:pointer" ` +
-          `title="Ha a felvétel nem sikerül, 10 másodpercenként újrapróbálja, amíg nem sikerül, vagy amíg ki nem veszed a pipát. Csak addig megy, amíg ez az oldal nyitva van.">` +
+          `title="Ha a felvétel nem sikerül, 10 másodpercenként, 5 perc után 30 másodpercenként újrapróbálja, amíg nem sikerül, vagy amíg ki nem veszed a pipát. Csak addig megy, amíg ez az oldal nyitva van.">` +
           `<input type="checkbox" class="npu-retry">auto-újrapróba</label>`
       );
       const retryBox = retryLabel.querySelector<HTMLInputElement>(".npu-retry")!;
@@ -510,7 +510,9 @@ export const quickSignup: NpuModule = {
             `</div></div>`
         );
         item.querySelector<HTMLElement>(".npu-item__title")!.textContent = watch.subjectTitle;
-        item.querySelector<HTMLElement>(".npu-watch-course")!.textContent = `${watch.courseCode} (${watch.courseType})`;
+        item.querySelector<HTMLElement>(".npu-watch-course")!.textContent =
+          `${watch.courseCode} (${watch.courseType})` +
+          ((watch.failures ?? 0) >= 3 ? ` · ⚠ ${watch.failures} ellenőrzés óta nem érem el a Neptunt, tovább próbálom` : "");
         const auto = item.querySelector<HTMLInputElement>(".npu-auto")!;
         auto.checked = watch.autoSignup;
         auto.addEventListener("change", () => {

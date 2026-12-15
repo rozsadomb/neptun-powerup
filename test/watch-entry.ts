@@ -4,3 +4,4 @@ export * from "../src/modules/courseWatch";
 export * as core from "../src/core/api";
 export * as storage from "../src/core/storage";
 export * as user from "../src/core/user";
+export * as diagLog from "../src/core/diag";

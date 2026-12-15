@@ -1,7 +1,9 @@
-// A helyfigyelő nem terhelheti örökké a szervert: ha a kurzus véglegesen
-// eltűnt (404/410), a figyelés leáll; átmeneti hibát újrapróbál, de nem
-// vég nélkül. Egy debreceni napló szerint két halott figyelés óránként 240
-// biztosan sikertelen kérést küldött.
+// A helyfigyelő addig figyel, amíg a hallgató le nem állítja. Egyetlen kivétel:
+// ha a kurzus véglegesen eltűnt (404/410), a figyelés leáll (egy debreceni
+// napló szerint két halott figyelés óránként 240 biztosan sikertelen kérést
+// küldött). Átmeneti hibánál (5xx, hálózat) nem áll le magától, de ha sokáig
+// nem éri el a Neptunt, egyszer szól, hogy a hallgató ne higgye, hogy minden
+// rendben.
 const ENTRY = process.argv[2];
 const results = [];
 const check = (label, actual, expected) => { const pass = actual === expected; results.push(pass); console.log(`  ${pass ? "✓" : "✗ FAIL"}  ${label}${pass ? "" : `  (kapott: ${actual}, várt: ${expected})`}`); };
@@ -19,6 +21,7 @@ globalThis.Event = class { constructor(type) { this.type = type; } };
 globalThis.sessionStorage = makeStore(); globalThis.localStorage = makeStore();
 globalThis.window = { setInterval, clearInterval, setTimeout, clearTimeout };
 globalThis.Notification = undefined;
+globalThis.navigator = { userAgent: "teszt" };
 const b64 = o => Buffer.from(JSON.stringify(o)).toString("base64url");
 const jwt = n => `${b64({ alg: "HS256" })}.${b64({ sub: n, SessionId: "s1", iat: Math.floor(Date.now()/1000), exp: Math.floor(Date.now()/1000) + 300 })}.s`;
 sessionStorage.setItem("access_token", jwt("a"));
@@ -56,13 +59,22 @@ console.log("\nB) 404 ugyanígy végleges");
 addTwo(); courseStatus = 404; await m.checkAllWatches();
 check("leállt", Object.keys(m.getWatches()).length, 0);
 
-console.log("\nC) 500 átmeneti: újrapróbálja, de nem vég nélkül");
-addTwo(); courseStatus = 500;
+console.log("\nC) 500 átmeneti: újrapróbálja, és magától nem áll le");
+addTwo(); courseStatus = 500; events.length = 0;
 await m.checkAllWatches();
 check("egy hiba után még figyel", Object.keys(m.getWatches()).length, 2);
 check("számolja a hibákat", m.getWatches()["s:k1"].failures, 1);
-for (let i = 0; i < 19; i++) await m.checkAllWatches();
-check("20 hiba után leáll magától", Object.keys(m.getWatches()).length, 0);
+for (let i = 0; i < 18; i++) await m.checkAllWatches();
+check("19 hiba után még nem szól", events.filter(e => e === "npu:watch-failing").length, 0);
+await m.checkAllWatches();
+check("20 hiba után is figyel", Object.keys(m.getWatches()).length, 2);
+check("és szól, hogy nem éri el a Neptunt (figyelésenként egyszer)", events.filter(e => e === "npu:watch-failing").length, 2);
+for (let i = 0; i < 100; i++) await m.checkAllWatches();
+check("120 hiba után is figyel", Object.keys(m.getWatches()).length, 2);
+check("a számláló megy tovább", m.getWatches()["s:k1"].failures, 120);
+check("ugyanarról többször nem szól", events.filter(e => e === "npu:watch-failing").length, 2);
+check("le nem állította", events.includes("npu:watch-retired"), false);
+m.removeWatch("s", "k1"); m.removeWatch("s", "k2");
 
 console.log("\nD) a sikeres kör nullázza a hibaszámlálót");
 addTwo(); courseStatus = 500; await m.checkAllWatches();
@@ -70,6 +82,29 @@ check("van hibaszámláló", m.getWatches()["s:k1"].failures, 1);
 courseStatus = 200; await m.checkAllWatches();
 check("siker után nullázódik", m.getWatches()["s:k1"].failures, undefined);
 check("és tovább figyel", Object.keys(m.getWatches()).length, 2);
+
+console.log("\nE) hosszú hálózatkiesés: a figyelő hibasorai nem szorítják ki a napló többi sorát");
+{
+  const d = m.diagLog;
+  const realFetch = globalThis.fetch, realLog = console.log, realError = console.error, realWarn = console.warn;
+  console.log = console.error = console.warn = () => {};
+  try {
+    // A napló első 40 sora védett; a jelzőnek azon kívül kell lennie.
+    for (let i = 0; i < 60; i++) { d.diag(`töltelék ${i}`); }
+    d.diag("JELZŐ: korábbi rutin sor", "routine");
+    globalThis.fetch = async url => {
+      if (url.split("/api/")[1].split("?")[0] === "UserInfo") { return realFetch(url); }
+      throw new TypeError("Failed to fetch");
+    };
+    for (let i = 0; i < 300; i++) { await m.checkAllWatches(); }
+  } finally {
+    globalThis.fetch = realFetch; console.log = realLog; console.error = realError; console.warn = realWarn;
+  }
+  const dump = d.diagDump();
+  check("600 hálózati hiba után a korábbi sor megvan", dump.includes("JELZŐ: korábbi rutin sor"), true);
+  check("a hálózati hiba maga is látszik", dump.includes("HÁLÓZATI HIBA: Failed to fetch"), true);
+  check("a figyelés közben megmaradt", Object.keys(m.getWatches()).length, 2);
+}
 
 const failed = results.filter(r => !r).length;
 console.log(failed === 0 ? `MIND A(Z) ${results.length} RENDBEN` : `${failed} BUKOTT`);

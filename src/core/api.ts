@@ -715,7 +715,8 @@ function parseErrorBody(body: string): string {
 // auto-retry asks every ten seconds for as long as the student leaves it on,
 // and an hour of identical "500" lines would push everything else out of the
 // log. The first few tell the story, the rest are noise; a different status,
-// or a success, starts the count again.
+// or a success, starts the count again. A network error counts as status 0:
+// a watcher that outlives a long outage asks, and fails, twice a minute.
 const LOUD_REPEATS = 3;
 const failureRuns = new Map<string, { status: number; count: number }>();
 
@@ -746,7 +747,10 @@ async function gatedFetch(path: string, call: () => Promise<Response>): Promise<
     diag(`npu → ${shortPath} ${response.status}`, responseLogLevel(shortPath, response));
     return response;
   } catch (error) {
-    diag(`npu → ${shortPath} HÁLÓZATI HIBA: ${error instanceof Error ? error.message : String(error)}`);
+    diag(
+      `npu → ${shortPath} HÁLÓZATI HIBA: ${error instanceof Error ? error.message : String(error)}`,
+      responseLogLevel(shortPath, { ok: false, status: 0 })
+    );
     throw error;
   } finally {
     release();

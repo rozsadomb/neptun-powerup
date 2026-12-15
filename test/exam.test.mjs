@@ -216,11 +216,30 @@ console.log("\nM) az auto-újrapróba addig megy, amíg a hallgató le nem áll�
   card.status = "idle"; gone = true; fire();
   check("leáll, ha a panel megszűnt vagy a belépés elveszett", [attempts, stops], [500, 3]);
 }
+{
+  // Ütem: a nyitás körüli percekben sűrűn, utána ritkábban, hogy egy órákig nyitva hagyott fül ne terhelje a Neptunt.
+  const realSetInterval = window.setInterval, realNow = Date.now;
+  let tick = null, clock = 1_800_000_000_000;
+  window.setInterval = fn => { tick = fn; return 78; };
+  Date.now = () => clock;
+  const card = { retryEnabled: true, status: "idle" };
+  let attempts = 0;
+  m.retry.armRetry(card, () => false, () => { attempts++; }, () => {});
+  window.setInterval = realSetInterval;
+  const run = (ticks, stepMs) => { const before = attempts; for (let i = 0; i < ticks; i++) { clock += stepMs; tick && tick(); } return attempts - before; };
+  check("az első 5 percben 10 másodpercenként próbál", run(30, 10_000), 30);
+  check("5 perc után 30 másodpercenként", run(30, 10_000), 10);
+  clock += 3 * 3_600_000;
+  check("és így marad, órák múlva is", run(30, 10_000), 10);
+  check("ha a böngésző ritkábban ébreszti (rejtett fül), minden ébresztésnél próbál", run(5, 60_000), 5);
+  Date.now = realNow;
+}
 const subjectSource = (await import("node:fs")).readFileSync("src/modules/quickSignup.ts", "utf8");
 for (const [name, source] of [["vizsgatervező", plannerSource], ["tárgyfelvevő", subjectSource]]) {
   check(`a ${name} ezt a hurkot használja, próbaszám-korlát nélkül`,
     source.includes("armRetry(") && !/MAX_RETRIES|attempts\s*(<|>=)/.test(source), true);
   check(`a ${name} az elveszett belépésnél is leállítja`, /armRetry\([^;]*isSessionLost\(\)/s.test(source), true);
+  check(`a ${name} felirata kimondja az ütemet`, source.includes("10 másodpercenként, 5 perc után 30 másodpercenként újrapróbálja"), true);
 }
 
 console.log("\nN) a hosszú újrapróba nem szorítja ki a napló többi sorát");

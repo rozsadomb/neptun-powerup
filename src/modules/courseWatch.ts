@@ -28,7 +28,7 @@ export interface WatchedCourse {
   addedAt: string;
   /** Set once we have notified, so the alert fires once per opening. */
   notifiedAt?: string;
-  /** Consecutive failed checks; the watch retires itself when they pile up. */
+  /** Consecutive failed checks; the student is told once when they pile up. */
   failures?: number;
 }
 
@@ -61,9 +61,12 @@ const POLL_INTERVAL_MS = 30_000;
 // seconds for an hour — 240 guaranteed failures, and the user believing the
 // courses were still being watched.
 const PERMANENT_STATUSES = [404, 410];
-// Anything else (5xx, network) may be temporary, so it is retried — but not
-// forever: after this many consecutive failures the watch stops on its own.
-const MAX_CONSECUTIVE_FAILURES = 20;
+// Anything else (5xx, network) may be temporary, so it is retried, for as long
+// as the student keeps the watch: a watch never stops on its own for this. But
+// a watch that cannot reach the server is not watching, and the student must
+// not go on believing it is: after this many consecutive failures (ten
+// minutes) they are told, once per streak.
+const WARN_AFTER_FAILURES = 20;
 
 export function watchKey(subjectId: string, courseId: string): string {
   return `${subjectId}:${courseId}`;
@@ -297,6 +300,23 @@ function retireWatch(watch: WatchedCourse, reason: string): void {
   document.dispatchEvent(new CustomEvent("npu:watch-retired", { detail: { watch, reason } }));
 }
 
+function warnFailing(watch: WatchedCourse, failures: number): void {
+  const reason = `${failures} ellenőrzés óta nem érem el a Neptunt; tovább próbálom`;
+  diag(`figyelés akadozik: ${watch.courseCode} — ${reason}`);
+  log(`watch failing: ${watch.courseCode} — ${reason}`);
+  try {
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      new Notification("A figyelés akadozik", {
+        body: `${watch.subjectTitle} · ${watch.courseCode}: ${reason}`,
+        tag: `${watch.key}:failing`,
+      });
+    }
+  } catch {
+    // the in-page event below is the fallback
+  }
+  document.dispatchEvent(new CustomEvent("npu:watch-failing", { detail: { watch, failures } }));
+}
+
 /** Runs one round of checks. Exported so it can be exercised directly. */
 export async function checkAllWatches(): Promise<void> {
   // Never act on someone else's watches: resolve who is logged in first.
@@ -321,11 +341,10 @@ export async function checkAllWatches(): Promise<void> {
         continue;
       }
       const failures = (watch.failures ?? 0) + 1;
-      if (failures >= MAX_CONSECUTIVE_FAILURES) {
-        retireWatch(watch, `${failures} egymást követő sikertelen ellenőrzés`);
-        continue;
-      }
       writeWatch(watch.key, { ...watch, failures });
+      if (failures === WARN_AFTER_FAILURES) {
+        warnFailing(watch, failures);
+      }
       log(`watch check failed for ${watch.courseCode} (${failures}.)`, error);
     }
   }

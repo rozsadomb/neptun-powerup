@@ -554,7 +554,7 @@ export const examPlanner: NpuModule = {
       const button = el(`<button class="npu-button" type="button">${card.attempts > 0 ? "Újra" : "Felvétel"}</button>`) as HTMLButtonElement;
       const retryLabel = el(
         `<label class="npu-item__meta" style="display:flex;align-items:center;gap:4px;cursor:pointer" ` +
-          `title="Ha a jelentkezés nem sikerül, 10 másodpercenként újrapróbálja, amíg nem sikerül, vagy amíg ki nem veszed a pipát. Csak addig megy, amíg ez az oldal nyitva van.">` +
+          `title="Ha a jelentkezés nem sikerül, 10 másodpercenként, 5 perc után 30 másodpercenként újrapróbálja, amíg nem sikerül, vagy amíg ki nem veszed a pipát. Csak addig megy, amíg ez az oldal nyitva van.">` +
           `<input type="checkbox" class="npu-retry">auto-újrapróba</label>`
       );
       const retryBox = retryLabel.querySelector<HTMLInputElement>(".npu-retry")!;
